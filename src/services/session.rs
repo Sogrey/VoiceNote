@@ -37,6 +37,8 @@ struct ControllerInner {
     mode: InjectorMode,
     /// 静音计时基准
     last_voice_at: Option<Instant>,
+    /// 是否允许自动结束（静音超时/时长上限）；菜单开始的会话为 false（仅手动结束）
+    auto_end: bool,
     vad: VadService,
     audio: AudioService,
     /// ASR 会话（会话开始创建）
@@ -57,6 +59,7 @@ impl SessionController {
                 started_at: None,
                 mode: InjectorMode::Stash,
                 last_voice_at: None,
+                auto_end: true,
                 vad: VadService::new(),
                 audio: AudioService::new(),
                 asr: None,
@@ -79,7 +82,7 @@ impl SessionController {
     pub fn on_hotkey_pressed(&self) {
         let mut inner = self.inner.lock();
         let rx = match inner.state {
-            SessionState::Idle => self.start(&mut inner),
+            SessionState::Idle => self.start(&mut inner, true),
             SessionState::Listening { .. } => {
                 self.finish(&mut inner);
                 None
@@ -93,6 +96,17 @@ impl SessionController {
         }
     }
 
+    /// 菜单「开始聆听」：开始会话但不受静音超时/时长上限约束（仅手动结束）
+    pub fn on_menu_start(&self) {
+        let mut inner = self.inner.lock();
+        if let SessionState::Idle = inner.state {
+            drop(inner);
+            if let Some(rx) = self.start(&mut self.inner.lock(), false) {
+                self.spawn_pump(rx);
+            }
+        }
+    }
+
     /// hold 模式快捷键松开
     pub fn on_hotkey_released(&self) {
         let mut inner = self.inner.lock();
@@ -101,7 +115,12 @@ impl SessionController {
         }
     }
 
-    fn start(&self, inner: &mut ControllerInner) -> Option<crossbeam_channel::Receiver<Vec<f32>>> {
+    fn start(
+        &self,
+        inner: &mut ControllerInner,
+        auto_end: bool,
+    ) -> Option<crossbeam_channel::Receiver<Vec<f32>>> {
+        inner.auto_end = auto_end;
         // 模型就绪检查：未就绪时后台触发下载，本次会话提示等待
         if !model::is_ready() {
             tracing::warn!("模型未就绪，触发后台下载");
@@ -268,6 +287,10 @@ impl SessionController {
     pub fn tick(&self) {
         let mut inner = self.inner.lock();
         if !inner.state.is_active() {
+            return;
+        }
+        // 菜单开始的会话：不受静音超时/时长上限约束（仅手动结束）
+        if !inner.auto_end {
             return;
         }
         // EOU 高置信（模型判定说话人停顿）→ 立即收尾
