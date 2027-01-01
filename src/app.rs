@@ -102,7 +102,8 @@ impl VoiceNoteApp {
             tray,
             // 启动即进入后台：首帧 Win32 隐藏主窗口
             main_visible: false,
-            main_win_state: None,
+            // 窗口启动时默认可见（eframe 创建即显示）——首帧移到屏外
+            main_win_state: Some(true),
             engine_ready: false,
             overlay_active: false,
             tray_listening: false,
