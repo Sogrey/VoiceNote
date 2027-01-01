@@ -5,7 +5,6 @@
 //! FindWindowW 按标题找主窗口 → PostMessageW(WM_CLOSE)。
 
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW, WM_CLOSE};
 
 /// 主窗口标题（与 ViewportBuilder::with_title 一致）
