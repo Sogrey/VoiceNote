@@ -27,6 +27,12 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
+      - name: Vendor tinyasr (Apache-2.0 源码自编译)
+        run: |
+          if (-not (Test-Path vendor/tinyasr/Cargo.toml)) {
+            git clone --depth 1 https://gitee.com/Sogrey/tinyasr.git vendor/tinyasr
+          }
+
       - name: Extract version from Cargo.toml
         id: ver
         run: |

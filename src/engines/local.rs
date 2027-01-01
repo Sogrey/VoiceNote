@@ -79,7 +79,8 @@ impl AsrEngine for LocalEngine {
             // 低 CPU 模式：中端设备省电（话轮结束头按较短窗口运行）
             let mut opt = tinyasr::Options::default();
             opt.low_cpu = true;
-            tinyasr::Session::new(models_ref, &[lang], opt)
+            tinyasr::Session::new(models_ref, lang, opt)
+                .map_err(|e| VoiceNoteError::Engine(format!("会话创建失败: {e}")))?
         };
 
         Ok(Box::new(LocalSession {
@@ -123,9 +124,6 @@ impl AsrSession for LocalSession {
                         }
                         *self.partial.lock() = open_text.clone();
                         events.push(StreamEvent::Partial { text: open_text });
-                    }
-                    tinyasr::Event::Language(l) => {
-                        tracing::info!("语言切换: {l}");
                     }
                     tinyasr::Event::Eou { at, p } => {
                         tracing::debug!("话轮结束: t={at:.2}s p={p:.2}");

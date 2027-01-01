@@ -20,6 +20,9 @@
 ## 开发
 
 ```bash
+# 首次：拉取 vendored 引擎源码（tinyasr，Apache-2.0，Gitee 镜像）
+git clone --depth 1 https://gitee.com/Sogrey/tinyasr.git vendor/tinyasr
+
 cargo run            # 开发运行
 cargo check          # 静态检查
 cargo build --release # 发布构建（单 exe，strip + LTO）
@@ -37,3 +40,5 @@ cargo build --release # 发布构建（单 exe，strip + LTO）
 ## 许可证
 
 MIT
+
+> AI生成

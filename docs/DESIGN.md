@@ -59,6 +59,8 @@
 - 附带 tinylid 语言识别（78 语言，4 MiB）
 - 桌面/mobile/WASM 全平台，SIMD 内核（x86_64 AVX2/AVX-512 VNNI）
 
+**许可证决策（已定）**：crates.io 的 tinyasr 0.1.0 元数据标 GPL-3.0-or-later，与仓库 Apache-2.0 矛盾。为避免 GPL 传染（MIT 项目），采用 **vendoring 仓库 Apache-2.0 源码自编译**：`Cargo.toml` path 依赖 `vendor/tinyasr`（gitee 镜像 `Sogrey/tinyasr` 获取，不入库），`cargo check` 验证通过；CI release 构建自动拉取 vendor。
+
 **备选：sherpa-onnx streaming zipformer**（v2 高精度可选引擎，评估依据见下）——中文流式更准（large/xlarge 档 AISHELL 系基准显著优于 tinyasr 级别），官方 Rust crate（`sherpa-onnx`，Apache-2.0 无许可证争议），但模型体积 2–4 倍、需链接 C++ 原生库 + ONNX Runtime（Windows 分发带 dll），无二遍精修。
 
 **sherpa-onnx 评估依据（2027-01-01，调研 k2-fsa 官方文档与 crates.io）**：
