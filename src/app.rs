@@ -23,8 +23,6 @@ pub struct VoiceNoteApp {
     pub config: RwLock<Config>,
     /// 会话控制器（快捷键/采集/VAD 编排）
     controller: Arc<SessionController>,
-    /// 主窗口 viewport id（启动隐藏）
-    main_viewport: ViewportId,
     /// 托盘
     tray: TrayService,
     /// 主窗口是否显示
@@ -69,7 +67,6 @@ impl VoiceNoteApp {
         Self {
             config: RwLock::new(config),
             controller,
-            main_viewport: ViewportId::from_hash_of("main"),
             tray,
             // 启动即进入后台：主窗口隐藏，仅托盘图标
             main_visible: false,
@@ -92,10 +89,13 @@ impl App for VoiceNoteApp {
         }
 
         // 3) 主窗口可见性（启动隐藏；显示/隐藏同步给 viewport）
+        // 注意：主窗口 id 必须用 ctx.viewport_id()（eframe 实际创建的主窗口），
+        // 不能用自造 id——否则命令发不到任何窗口。
+        let main_id = ctx.viewport_id();
         if self.main_visible {
-            ctx.send_viewport_cmd_to(self.main_viewport, egui::ViewportCommand::Visible(true));
+            ctx.send_viewport_cmd_to(main_id, egui::ViewportCommand::Visible(true));
         } else if !self.main_hidden_sent {
-            ctx.send_viewport_cmd_to(self.main_viewport, egui::ViewportCommand::Visible(false));
+            ctx.send_viewport_cmd_to(main_id, egui::ViewportCommand::Visible(false));
             self.main_hidden_sent = true;
         }
         // Esc 隐藏设置窗口（不退出应用）

@@ -79,6 +79,7 @@ impl TrayService {
     /// 每帧轮询：左键单击显示主窗口
     pub fn poll_icon_events(&self, on_show_main: &mut bool) {
         while let Ok(event) = TrayIconEvent::receiver().try_recv() {
+            tracing::info!("托盘图标事件: {event:?}");
             if let TrayIconEvent::Click {
                 button: tray_icon::MouseButton::Left,
                 button_state: tray_icon::MouseButtonState::Up,
@@ -94,6 +95,7 @@ impl TrayService {
     pub fn poll_menu_events(&self) -> Vec<MenuAction> {
         let mut actions = Vec::new();
         while let Ok(event) = MenuEvent::receiver().try_recv() {
+            tracing::info!("菜单事件: id={:?}", event.id);
             let action = if event.id == self.id_listen {
                 MenuAction::StartListening
             } else if event.id == self.id_settings {
