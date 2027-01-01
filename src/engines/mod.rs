@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 //! 可插拔识别引擎（trait 抽象）
 //!
 //! 本地（tinyasr，不出网，默认）与云端（OpenAI 兼容，可选扩展）

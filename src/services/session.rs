@@ -63,10 +63,18 @@ impl SessionController {
     /// toggle 模式快捷键按下 / hold 模式开始
     pub fn on_hotkey_pressed(&self) {
         let mut inner = self.inner.lock();
-        match inner.state {
+        let rx = match inner.state {
             SessionState::Idle => self.start(&mut inner),
-            SessionState::Listening { .. } => self.finish(&mut inner),
-            SessionState::Recognizing => {}
+            SessionState::Listening { .. } => {
+                self.finish(&mut inner);
+                None
+            }
+            SessionState::Recognizing => None,
+        };
+        // 释放锁后再起采集泵（泵线程需要抢同一把锁）
+        drop(inner);
+        if let Some(rx) = rx {
+            self.spawn_pump(rx);
         }
     }
 
@@ -78,14 +86,15 @@ impl SessionController {
         }
     }
 
-    fn start(&self, inner: &mut ControllerInner) {
+    /// 开始会话；返回采集帧接收端（调用方释放锁后 spawn_pump）
+    fn start(&self, inner: &mut ControllerInner) -> Option<crossbeam_channel::Receiver<Vec<f32>>> {
         let rx = match inner.audio.start() {
             Ok(rx) => rx,
             Err(e) => {
                 tracing::error!("麦克风启动失败: {e}");
                 inner.text = format!("麦克风不可用：{e}");
                 inner.state = SessionState::Idle;
-                return;
+                return None;
             }
         };
         let mode = InjectorService::new().detect_mode();
@@ -95,8 +104,7 @@ impl SessionController {
         inner.last_voice_at = Some(Instant::now());
         inner.text = String::new();
         tracing::info!("会话开始，输出模式: {}", mode.label());
-        drop(inner);
-        self.spawn_pump(rx);
+        Some(rx)
     }
 
     /// 采集泵线程：消费 PCM → VAD → 更新状态

@@ -9,6 +9,7 @@ use tray_icon::{TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 /// 托盘服务
 pub struct TrayService {
+    #[allow(dead_code)]
     icon: TrayIcon,
     /// 菜单项 id（事件匹配用）
     id_listen: MenuId,

@@ -79,11 +79,13 @@ impl InjectorService {
         }
     }
 
+    #[allow(dead_code)]
     /// 模式A：实时写入（partial 节流全选替换）
     ///
     /// TODO 阶段三：arboard 备份剪贴板 → enigo Ctrl+A → 写入剪贴板 → Ctrl+V → 恢复
     pub fn inject_realtime(&self, _text: &str) {}
 
+    #[allow(dead_code)]
     /// 模式A：结束写入最终文本
     pub fn inject_final(&self, _text: &str) {}
 

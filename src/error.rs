@@ -18,15 +18,18 @@ pub enum VoiceNoteError {
     Hotkey(String),
 
     #[error("识别引擎错误: {0}")]
+    #[allow(dead_code)]
     Engine(String),
 
     #[error("文本注入失败: {0}")]
+    #[allow(dead_code)]
     Inject(String),
 
     #[error("IO 错误: {0}")]
     Io(#[from] std::io::Error),
 
     #[error("其他: {0}")]
+    #[allow(dead_code)]
     Other(String),
 }
 

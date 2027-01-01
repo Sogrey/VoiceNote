@@ -103,6 +103,7 @@ impl HotkeyService {
         Ok(())
     }
 
+    #[allow(dead_code)]
     pub fn unregister(&self) -> Result<()> {
         if let Some(hotkey) = self.hotkey.lock().clone() {
             self.mgr

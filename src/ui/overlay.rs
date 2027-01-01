@@ -57,7 +57,7 @@ pub fn render(ctx: &egui::Context, ui: &mut egui::Ui, state: &SessionState, text
             let x = rect.left() + i as f32 * 6.0_f32;
             ui.painter().line_segment(
                 [pos2(x, mid - h / 2.0), pos2(x, mid + h / 2.0)],
-                egui::Stroke::new(2.0, Color32::from_rgb(255, 140, 0)),
+                egui::Stroke::new(2.0_f32, Color32::from_rgb(255, 140, 0)),
             );
         }
 

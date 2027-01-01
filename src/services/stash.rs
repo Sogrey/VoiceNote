@@ -62,6 +62,7 @@ impl StashService {
         self.inner.lock().clone()
     }
 
+    #[allow(dead_code)]
     /// 删除指定条目
     pub fn remove(&self, id: u64) {
         let mut list = self.inner.lock();
@@ -69,6 +70,7 @@ impl StashService {
         let _ = self.persist(&list);
     }
 
+    #[allow(dead_code)]
     /// 复制到剪贴板（arboard，阶段二接入）
     pub fn copy_to_clipboard(&self, id: u64) {
         if let Some(e) = self.inner.lock().iter().find(|e| e.id == id) {

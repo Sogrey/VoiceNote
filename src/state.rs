@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 //! 会话状态定义
 
 /// 会话状态机：Idle → Listening → Recognizing → Injecting → Idle

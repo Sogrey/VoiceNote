@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 //! 云端引擎：OpenAI 兼容 HTTP（可选扩展，默认关闭）
 //!
 //! 阶段五实现：base_url / api_key / model 可配置；
