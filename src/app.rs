@@ -37,6 +37,8 @@ pub struct VoiceNoteApp {
     main_win_state: Option<bool>,
     /// 引擎模型就绪（刷新托盘菜单文案用）
     engine_ready: bool,
+    /// 状态浮窗当前是否显示（隐藏命令仅切换帧发送）
+    overlay_active: bool,
     /// 暂存列表是否显示（阶段三完善交互）
     stash_visible: bool,
     /// 帧计数（心跳日志用）
@@ -91,6 +93,7 @@ impl VoiceNoteApp {
             main_visible: false,
             main_win_state: None,
             engine_ready: false,
+            overlay_active: false,
             stash_visible: false,
             frames: 0,
         }
@@ -195,8 +198,11 @@ impl App for VoiceNoteApp {
             });
         }
 
-        // 4) 状态浮窗：会话激活时显示（无边框置顶），结束 Win32 隐藏
+        // 4) 状态浮窗：会话激活时显示（无边框置顶），结束 Win32 隐藏（仅切换帧）
         let active = self.controller.state().is_active();
+        if active && !self.overlay_active {
+            self.overlay_active = true;
+        }
         let overlay_id = ViewportId::from_hash_of("overlay");
         if active {
             let state = self.controller.state();
@@ -214,8 +220,9 @@ impl App for VoiceNoteApp {
                     });
                 },
             );
-        } else {
-            // Win32 隐藏（该版本 egui Visible 命令不生效）
+        } else if self.overlay_active {
+            // 会话结束：Win32 隐藏一次（该版本 egui Visible 命令不生效）
+            self.overlay_active = false;
             crate::services::win32::set_window_visible(
                 crate::services::win32::OVERLAY_TITLE,
                 false,

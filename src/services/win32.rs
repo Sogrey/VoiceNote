@@ -30,7 +30,10 @@ fn find_window(title: &str) -> Option<HWND> {
 pub fn set_window_visible(title: &str, visible: bool) -> bool {
     unsafe {
         let Some(hwnd) = find_window(title) else {
-            tracing::error!("FindWindowW 未找到窗口: {title}");
+            // 隐藏时窗口不存在属正常（会话未激活），静默返回
+            if visible {
+                tracing::error!("FindWindowW 未找到窗口: {title}");
+            }
             return false;
         };
         let cmd = if visible { SW_SHOW } else { SW_HIDE };
