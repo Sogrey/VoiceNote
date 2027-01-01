@@ -39,6 +39,8 @@ pub struct VoiceNoteApp {
     engine_ready: bool,
     /// 状态浮窗当前是否显示（隐藏命令仅切换帧发送）
     overlay_active: bool,
+    /// 错误文本展示截止（会话失败时浮窗显示 6 秒）
+    error_until: Option<std::time::Instant>,
     /// 暂存列表是否显示（阶段三完善交互）
     stash_visible: bool,
     /// 帧计数（心跳日志用）
@@ -94,6 +96,7 @@ impl VoiceNoteApp {
             main_win_state: None,
             engine_ready: false,
             overlay_active: false,
+            error_until: None,
             stash_visible: false,
             frames: 0,
         }
@@ -134,14 +137,23 @@ impl App for VoiceNoteApp {
         }
 
         // 3) 主窗口可见性：Win32 ShowWindow 直达（egui Visible 命令实测不可靠）
-        if self.main_win_state != Some(self.main_visible) {
-            let ok = crate::services::win32::set_window_visible(
-                crate::services::win32::MAIN_WINDOW_TITLE,
-                self.main_visible,
-            );
-            if ok {
-                self.main_win_state = Some(self.main_visible);
+        if self.main_visible {
+            // 显示：仅状态变化帧发送
+            if self.main_win_state != Some(true) {
+                crate::services::win32::set_window_visible(
+                    crate::services::win32::MAIN_WINDOW_TITLE,
+                    true,
+                );
+                self.main_win_state = Some(true);
             }
+        } else {
+            // 隐藏：eframe 首帧后会自动显示根窗口（post_rendering），
+            // 必须每帧重发 SW_HIDE 压制（ShowWindow 对已隐藏窗口是廉价空操作）
+            crate::services::win32::set_window_visible(
+                crate::services::win32::MAIN_WINDOW_TITLE,
+                false,
+            );
+            self.main_win_state = Some(false);
         }
         // Esc 隐藏设置窗口（不退出应用）
         if self.main_visible && ctx.input(|i| i.key_down(egui::Key::Escape)) {
@@ -200,13 +212,24 @@ impl App for VoiceNoteApp {
 
         // 4) 状态浮窗：会话激活时显示（无边框置顶），结束 Win32 隐藏（仅切换帧）
         let active = self.controller.state().is_active();
-        if active && !self.overlay_active {
+        // 会话失败（麦克风不可用等）：浮窗显示错误文本 6 秒
+        let text = self.controller.partial_text();
+        if !active && !text.is_empty() && self.error_until.is_none() {
+            self.error_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(6));
+        }
+        if let Some(until) = self.error_until {
+            if std::time::Instant::now() >= until {
+                self.controller.clear_text();
+                self.error_until = None;
+            }
+        }
+        let show_overlay = active || self.error_until.is_some();
+        if show_overlay && !self.overlay_active {
             self.overlay_active = true;
         }
         let overlay_id = ViewportId::from_hash_of("overlay");
-        if active {
+        if show_overlay {
             let state = self.controller.state();
-            let text = self.controller.partial_text();
             let _ = ctx.show_viewport_immediate(
                 overlay_id,
                 ViewportBuilder::default()

@@ -299,6 +299,11 @@ impl SessionController {
         self.inner.lock().text.clone()
     }
 
+    /// 清空实时文本（错误展示超时后调用）
+    pub fn clear_text(&self) {
+        self.inner.lock().text = String::new();
+    }
+
     /// 最终文本（模式A 注入结果展示）
     pub fn final_text(&self) -> String {
         self.inner.lock().final_text.clone()
