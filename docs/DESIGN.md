@@ -371,5 +371,3 @@ VoiceNote/
 - sherpa-onnx：https://github.com/k2-fsa/sherpa-onnx
 - Tauri 2 文档：https://tauri.app/
 - 知识库收录页：https://sogrey.wiki/zh/collection/research/model/tinyasr
-
-> AI生成
