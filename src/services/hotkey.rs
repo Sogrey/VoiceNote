@@ -128,13 +128,18 @@ unsafe fn run_hotkey_thread(combo: String, tx: crossbeam_channel::Sender<bool>) 
         .chain(std::iter::once(0))
         .collect();
     let wnd_class = WNDCLASSEXW {
+        cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
         style: WNDCLASS_STYLES(0),
         lpfnWndProc: Some(wnd_proc),
         hInstance: HINSTANCE::default(),
         lpszClassName: PCWSTR(class_wide.as_ptr()),
         ..Default::default()
     };
-    RegisterClassExW(&wnd_class);
+    let atom = RegisterClassExW(&wnd_class);
+    if atom == 0 {
+        crate::services::debuglog::log("hotkey: RegisterClassExW 失败");
+        return Err(VoiceNoteError::Hotkey("RegisterClassExW 失败".into()));
+    }
 
     // 创建消息窗口（message-only，不可见）
     let hwnd = CreateWindowExW(
@@ -160,7 +165,11 @@ unsafe fn run_hotkey_thread(combo: String, tx: crossbeam_channel::Sender<bool>) 
         windows::Win32::UI::Input::KeyboardAndMouse::HOT_KEY_MODIFIERS(mods | MOD_NOREPEAT),
         vk,
     )
-    .map_err(|e| VoiceNoteError::Hotkey(format!("RegisterHotKey 失败: {e}")))?;
+    .map_err(|e| {
+        crate::services::debuglog::log(&format!("hotkey: RegisterHotKey 失败: {e}"));
+        VoiceNoteError::Hotkey(format!("RegisterHotKey 失败: {e}"))
+    })?;
+    crate::services::debuglog::log(&format!("hotkey thread: ready (vk=0x{vk:02X})"));
 
     // 消息循环：WM_HOTKEY → 通道
     let mut msg = MSG::default();
@@ -170,6 +179,7 @@ unsafe fn run_hotkey_thread(combo: String, tx: crossbeam_channel::Sender<bool>) 
             break;
         }
         if msg.message == WM_HOTKEY && msg.wParam.0 == 1 {
+            crate::services::debuglog::log("hotkey event: WM_HOTKEY received");
             let _ = tx.send(true);
         }
         let _ = TranslateMessage(&msg);

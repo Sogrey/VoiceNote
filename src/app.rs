@@ -72,6 +72,11 @@ impl VoiceNoteApp {
         let controller_thread = controller.clone();
         std::thread::spawn(move || {
             while let Ok(pressed) = hotkey_rx.recv() {
+                crate::services::debuglog::log(if pressed {
+                    "hotkey pump: event received -> on_hotkey_pressed"
+                } else {
+                    "hotkey pump: release event"
+                });
                 if pressed {
                     controller_thread.on_hotkey_pressed();
                 } else {

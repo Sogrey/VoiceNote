@@ -202,10 +202,10 @@ impl SessionController {
                             }
                             // 话轮结束检测：EOU 高置信 → 自动收尾
                             crate::engines::StreamEvent::Eou { p } => {
-                                if p >= 0.5 {
-                                    guard.eou_finish = true;
-                                    tracing::info!("EOU 话轮结束 p={p:.2}，请求自动收尾");
-                                }
+                                // EOU 话轮结束检测暂不自动收尾（视频音频的句子间隙会误判
+                                // 「说完了」导致会话 2-3 秒就退出）；会话结束仅由：
+                                // 手动再按快捷键 / 静音超时 / 时长上限 触发。
+                                tracing::debug!("EOU p={p:.2}（不自动收尾）");
                             }
                         }
                     }
