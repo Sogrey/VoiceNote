@@ -19,21 +19,48 @@ pub struct TrayService {
 
 /// 生成托盘图标 RGBA（32x32，复古像素风：黑底橙框 + 白色话筒）
 pub fn icon_rgba() -> (Vec<u8>, u32, u32) {
+    listening_icon_rgba(0.0)
+}
+
+/// 聆听中图标：黑底橙框 + 波形拨动（橙条随相位起伏）
+pub fn listening_icon_rgba(t: f32) -> (Vec<u8>, u32, u32) {
     const S: u32 = 32;
-    let mut rgba = Vec::with_capacity((S * S * 4) as usize);
+    let mut rgba = vec![0u8; (S * S * 4) as usize];
+    let orange = [255, 140, 0];
+    let dark = [20, 20, 24];
+
     for y in 0..S {
         for x in 0..S {
             let on_border = x == 0 || y == 0 || x == S - 1 || y == S - 1;
-            // 话筒主体：竖条 x∈[13,18], y∈[8,17] + 底座 y=18, x∈[11,20]
-            let mic = (x >= 13 && x <= 18 && y >= 8 && y <= 17) || (y == 18 && x >= 11 && x <= 20);
-            let (r, g, b) = if on_border {
-                (255, 140, 0)
-            } else if mic {
-                (255, 255, 255)
+            let idx = ((y * S + x) * 4) as usize;
+            if on_border {
+                rgba[idx..idx + 4].copy_from_slice(&[255, 140, 0, 255]);
+                continue;
+            }
+            // 波形条：8 根橙条，高度随正弦相位拨动
+            let bar_w = 3u32;
+            let gap = 1u32;
+            let n = 8u32;
+            let total_w = n * bar_w + (n - 1) * gap;
+            let x0 = (S - total_w) / 2;
+            let mut is_bar = false;
+            for i in 0..n {
+                let bar_x = x0 + i * (bar_w + gap);
+                if x >= bar_x && x < bar_x + bar_w {
+                    let phase = t * 5.0 + (i as f32) * 0.7;
+                    let h = 6.0 + 12.0 * (0.5 + 0.5 * phase.sin()).abs();
+                    let half = h / 2.0;
+                    let mid = 16.0f32;
+                    if (y as f32) >= mid - half && (y as f32) < mid + half {
+                        is_bar = true;
+                    }
+                }
+            }
+            if is_bar {
+                rgba[idx..idx + 4].copy_from_slice(&[255, 140, 0, 255]);
             } else {
-                (20, 20, 24)
-            };
-            rgba.extend_from_slice(&[r, g, b, 255]);
+                rgba[idx..idx + 4].copy_from_slice(&[dark[0], dark[1], dark[2], 255]);
+            }
         }
     }
     (rgba, S, S)
@@ -75,6 +102,17 @@ impl TrayService {
         let _ = self.icon.set_menu(Some(Box::new(built.menu)));
     }
 
+    /// 聆听状态切换：图标在「话筒」与「波形拨动」间切换（波形每帧动画）
+    pub fn set_listening(&self, listening: bool, t: f32) {
+        let (rgba, w, h) = if listening {
+            listening_icon_rgba(t)
+        } else {
+            icon_rgba()
+        };
+        let icon = tray_icon::Icon::from_rgba(rgba, w, h).expect("图标数据无效");
+        let _ = self.icon.set_icon(Some(icon));
+    }
+
     /// 每帧轮询：左键单击显示主窗口
     pub fn poll_icon_events(&self, on_show_main: &mut bool) {
         while let Ok(event) = TrayIconEvent::receiver().try_recv() {
@@ -93,6 +131,7 @@ impl TrayService {
     pub fn poll_menu_events(&self) -> Vec<MenuAction> {
         let mut actions = Vec::new();
         while let Ok(event) = MenuEvent::receiver().try_recv() {
+            crate::services::debuglog::log(&format!("menu event: id={:?}", event.id));
             let action = if event.id == self.id_listen {
                 MenuAction::StartListening
             } else if event.id == self.id_settings {

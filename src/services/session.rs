@@ -144,6 +144,7 @@ impl SessionController {
         inner.text = String::new();
         inner.final_text = String::new();
         tracing::info!("会话开始，输出模式: {}", mode.label());
+        crate::services::debuglog::log(&format!("session start: mode={:?}, capture ok", mode));
         Some(rx)
     }
 
@@ -233,6 +234,10 @@ impl SessionController {
             String::new()
         };
 
+        crate::services::debuglog::log(&format!(
+            "session finish: text_len={}",
+            recognition_text.chars().count()
+        ));
         inner.state = SessionState::Idle;
         inner.started_at = None;
         inner.last_voice_at = None;

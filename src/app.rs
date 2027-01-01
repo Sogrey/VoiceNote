@@ -121,6 +121,11 @@ impl App for VoiceNoteApp {
         // 1) 会话控制器每帧 tick（静音超时/时长上限自动结束）
         self.controller.tick();
 
+        // 1a) 聆听状态 → 托盘图标波形动画（屏幕右下角指示）
+        let active = self.controller.state().is_active();
+        self.tray
+            .set_listening(active, ctx.input(|i| i.time) as f32);
+
         // 1b) 引擎模型就绪状态 → 刷新托盘菜单文案（仅变化帧）
         let ready = crate::services::model::is_ready();
         if self.engine_ready != ready {
