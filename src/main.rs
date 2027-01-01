@@ -22,7 +22,9 @@ fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([420.0, 560.0])
-            .with_title("语笺 VoiceNote"),
+            .with_title("语笺 VoiceNote")
+            // 关闭按钮禁用：设置窗口 X 只隐藏到托盘，退出仅走托盘菜单
+            .with_close_button(false),
         ..Default::default()
     };
 
@@ -31,6 +33,42 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "语笺 VoiceNote",
         options,
-        Box::new(|_cc| Ok(Box::new(app::VoiceNoteApp::new()))),
+        Box::new(|cc| {
+            // egui 默认字体无中文字形：加载系统黑体修复乱码
+            let _ = cc.egui_ctx.set_fonts(load_chinese_fonts());
+            Ok(Box::new(app::VoiceNoteApp::new()))
+        }),
     )
+}
+
+/// 加载系统中文字体（egui 默认字体不含 CJK 字形）
+fn load_chinese_fonts() -> egui::FontDefinitions {
+    let mut fonts = egui::FontDefinitions::default();
+
+    // 候选字体路径（Windows 自带）
+    const CANDIDATES: &[&str] = &[
+        r"C:\Windows\Fonts\simhei.ttf", // 黑体（纯 ttf，egui 可直接解析）
+        r"C:\Windows\Fonts\msyh.ttc",   // 微软雅黑（ttc 集合，部分版本可解析）
+        r"C:\Windows\Fonts\simsun.ttc", // 宋体
+    ];
+
+    for path in CANDIDATES {
+        if let Ok(bytes) = std::fs::read(path) {
+            fonts
+                .font_data
+                .insert("cjk".to_owned(), egui::FontData::from_owned(bytes));
+            for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+                fonts
+                    .families
+                    .entry(family)
+                    .or_default()
+                    .insert(0, "cjk".to_owned());
+            }
+            tracing::info!("中文字体已加载: {path}");
+            return fonts;
+        }
+    }
+
+    tracing::warn!("未找到系统中文字体，界面中文可能显示为方块");
+    fonts
 }

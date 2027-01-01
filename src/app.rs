@@ -23,11 +23,14 @@ pub struct VoiceNoteApp {
     pub config: RwLock<Config>,
     /// 会话控制器（快捷键/采集/VAD 编排）
     controller: Arc<SessionController>,
-    /// 快捷键服务（事件经通道转发，主线程每帧轮询）
+    /// 主窗口 viewport id（启动隐藏）
+    main_viewport: ViewportId,
     /// 托盘
     tray: TrayService,
     /// 主窗口是否显示
     main_visible: bool,
+    /// 主窗口隐藏指令是否已发送
+    main_hidden_sent: bool,
     /// 暂存列表是否显示（阶段三完善交互）
     stash_visible: bool,
     /// 退出标志
@@ -66,9 +69,11 @@ impl VoiceNoteApp {
         Self {
             config: RwLock::new(config),
             controller,
+            main_viewport: ViewportId::from_hash_of("main"),
             tray,
             // 启动即进入后台：主窗口隐藏，仅托盘图标
             main_visible: false,
+            main_hidden_sent: false,
             stash_visible: false,
             quit: false,
         }
@@ -84,6 +89,18 @@ impl App for VoiceNoteApp {
         self.tray.poll_icon_events(&mut self.main_visible);
         for action in self.tray.poll_menu_events() {
             self.handle_menu(action, ctx);
+        }
+
+        // 3) 主窗口可见性（启动隐藏；显示/隐藏同步给 viewport）
+        if self.main_visible {
+            ctx.send_viewport_cmd_to(self.main_viewport, egui::ViewportCommand::Visible(true));
+        } else if !self.main_hidden_sent {
+            ctx.send_viewport_cmd_to(self.main_viewport, egui::ViewportCommand::Visible(false));
+            self.main_hidden_sent = true;
+        }
+        // Esc 隐藏设置窗口（不退出应用）
+        if self.main_visible && ctx.input(|i| i.key_down(egui::Key::Escape)) {
+            self.main_visible = false;
         }
 
         // 3) 主窗口（设置页）——可见时渲染
