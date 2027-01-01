@@ -127,6 +127,7 @@ impl AsrSession for LocalSession {
                     }
                     tinyasr::Event::Eou { at, p } => {
                         tracing::debug!("话轮结束: t={at:.2}s p={p:.2}");
+                        events.push(StreamEvent::Eou { p });
                     }
                 }
             }

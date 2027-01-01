@@ -5,7 +5,7 @@
 //! - silero_vad.onnx（Silero VAD，~2MB）
 //! - tinypar.tpar（段落格式化，~700KB，可选）
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::error::{Result, VoiceNoteError};
 
@@ -63,13 +63,33 @@ pub async fn download_model(url: &str, out_name: &str) -> Result<()> {
 }
 
 /// 确保全部模型就绪（ASR + VAD + 可选 tinypar）
+///
+/// 下载源：hf-mirror.com 镜像优先（国内网络），失败回退 HuggingFace 官方。
 pub async fn ensure_models() -> Result<()> {
-    let hf = "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models";
-    download_model(&format!("{hf}/zh.tzf.gz"), "zh.tzf").await?;
-    download_model(&format!("{hf}/silero_vad.onnx.gz"), "silero_vad.onnx").await?;
+    let sources = [
+        "https://hf-mirror.com/TelegramMessenger/TinyASR/resolve/main/models",
+        "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models",
+    ];
+    'outer: for source in sources {
+        match download_all_from(source).await {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                tracing::warn!("模型下载源 {source} 失败：{e}，尝试下一源");
+                continue 'outer;
+            }
+        }
+    }
+    Err(VoiceNoteError::Engine(
+        "全部模型下载源均失败（hf-mirror / huggingface）".into(),
+    ))
+}
+
+async fn download_all_from(source: &str) -> Result<()> {
+    download_model(&format!("{source}/zh.tzf.gz"), "zh.tzf").await?;
+    download_model(&format!("{source}/silero_vad.onnx.gz"), "silero_vad.onnx").await?;
     // tinypar 可选：段落格式化（Replace 精修事件需要）
     if !models_dir().join("tinypar.tpar").exists() {
-        if let Err(e) = download_model(&format!("{hf}/tinypar.tpar.gz"), "tinypar.tpar").await {
+        if let Err(e) = download_model(&format!("{source}/tinypar.tpar.gz"), "tinypar.tpar").await {
             tracing::warn!("tinypar 下载失败（可选，段落格式化降级）: {e}");
         }
     }
@@ -109,6 +129,3 @@ pub fn model_status() -> String {
         "本地模型未就绪（首次使用自动下载 ~38MB）".to_owned()
     }
 }
-
-#[allow(dead_code)]
-fn unused_path_marker(_p: &Path) {}

@@ -33,10 +33,10 @@ pub struct VoiceNoteApp {
     tray: TrayService,
     /// 主窗口是否显示
     main_visible: bool,
-    /// 主窗口隐藏命令是否已发送（首帧隐藏 + Esc 重发控制）
-    main_hidden_sent: bool,
-    /// 主窗口是否曾隐藏（首帧可见计时用）
-    main_was_hidden: bool,
+    /// 主窗口 Win32 可见状态（仅变化时发 ShowWindow）
+    main_win_state: Option<bool>,
+    /// 引擎模型就绪（刷新托盘菜单文案用）
+    engine_ready: bool,
     /// 暂存列表是否显示（阶段三完善交互）
     stash_visible: bool,
     /// 帧计数（心跳日志用）
@@ -87,10 +87,10 @@ impl VoiceNoteApp {
             hotkey_tx,
             hotkey_error,
             tray,
-            // 启动即进入后台：首帧发送隐藏命令（创建时隐藏会导致视口命令失效）
+            // 启动即进入后台：首帧 Win32 隐藏主窗口
             main_visible: false,
-            main_hidden_sent: false,
-            main_was_hidden: true,
+            main_win_state: None,
+            engine_ready: false,
             stash_visible: false,
             frames: 0,
         }
@@ -112,32 +112,37 @@ impl App for VoiceNoteApp {
         // 1) 会话控制器每帧 tick（静音超时/时长上限自动结束）
         self.controller.tick();
 
+        // 1b) 引擎模型就绪状态 → 刷新托盘菜单文案（仅变化帧）
+        let ready = crate::services::model::is_ready();
+        if self.engine_ready != ready {
+            self.engine_ready = ready;
+            self.tray.set_engine_ready(ready);
+            crate::services::debuglog::log(if ready {
+                "engine models ready"
+            } else {
+                "engine models missing"
+            });
+        }
+
         // 2) 托盘事件轮询
         self.tray.poll_icon_events(&mut self.main_visible);
         for action in self.tray.poll_menu_events() {
             self.handle_menu(action, ctx);
         }
 
-        // 3) 主窗口可见性（启动隐藏；显示/隐藏同步给 viewport）
-        // 注意：主窗口 id 必须用 ctx.viewport_id()（eframe 实际创建的主窗口），
-        // 不能用自造 id——否则命令发不到任何窗口。
-        let main_id = ctx.viewport_id();
-        if self.main_visible {
-            if self.main_was_hidden {
-                crate::services::debuglog::log("main window shown: first content frame");
-                self.main_was_hidden = false;
+        // 3) 主窗口可见性：Win32 ShowWindow 直达（egui Visible 命令实测不可靠）
+        if self.main_win_state != Some(self.main_visible) {
+            let ok = crate::services::win32::set_window_visible(
+                crate::services::win32::MAIN_WINDOW_TITLE,
+                self.main_visible,
+            );
+            if ok {
+                self.main_win_state = Some(self.main_visible);
             }
-            ctx.send_viewport_cmd_to(main_id, egui::ViewportCommand::Visible(true));
-        } else if !self.main_hidden_sent {
-            crate::services::debuglog::log("sending Visible(false) on first frame");
-            ctx.send_viewport_cmd_to(main_id, egui::ViewportCommand::Visible(false));
-            self.main_hidden_sent = true;
         }
-        // Esc 隐藏设置窗口（不退出应用；重置标志以重发隐藏命令）
+        // Esc 隐藏设置窗口（不退出应用）
         if self.main_visible && ctx.input(|i| i.key_down(egui::Key::Escape)) {
             self.main_visible = false;
-            self.main_was_hidden = true;
-            self.main_hidden_sent = false;
         }
 
         // 3) 主窗口（设置页）——可见时渲染
@@ -190,7 +195,7 @@ impl App for VoiceNoteApp {
             });
         }
 
-        // 4) 状态浮窗：会话激活时显示（无边框置顶），结束自动关闭
+        // 4) 状态浮窗：会话激活时显示（无边框置顶），结束 Win32 隐藏
         let active = self.controller.state().is_active();
         let overlay_id = ViewportId::from_hash_of("overlay");
         if active {
@@ -201,7 +206,8 @@ impl App for VoiceNoteApp {
                 ViewportBuilder::default()
                     .with_inner_size([340.0, 150.0])
                     .with_decorations(false)
-                    .with_always_on_top(),
+                    .with_always_on_top()
+                    .with_title(crate::services::win32::OVERLAY_TITLE),
                 |o_ctx, _class| {
                     CentralPanel::default().show(o_ctx, |ui| {
                         overlay::render(o_ctx, ui, &state, &text);
@@ -209,8 +215,11 @@ impl App for VoiceNoteApp {
                 },
             );
         } else {
-            // 注意：该版本 Close 命令不生效，用 Visible(false) 隐藏浮窗
-            ctx.send_viewport_cmd_to(overlay_id, egui::ViewportCommand::Visible(false));
+            // Win32 隐藏（该版本 egui Visible 命令不生效）
+            crate::services::win32::set_window_visible(
+                crate::services::win32::OVERLAY_TITLE,
+                false,
+            );
         }
 
         // 5) 保存请求：快捷键重注册 + 控制器热更新

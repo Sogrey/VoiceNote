@@ -1,17 +1,16 @@
-//! 系统托盘：三态图标 + 右键菜单 + 菜单事件分发
+//! 系统托盘：图标 + 右键菜单 + 菜单事件分发
 //!
 //! 菜单项：开始聆听 / 设置 / 暂存列表 / 引擎状态 / 退出
 //! 事件：TrayIconEvent（左键单击显示主窗口）+ MenuEvent（菜单项点击，
-//! 以创建时记录的 MenuId 匹配）
+//! 以记录的 MenuId 匹配；重建菜单后刷新 id）
 
 use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem};
 use tray_icon::{TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 /// 托盘服务
 pub struct TrayService {
-    #[allow(dead_code)]
     icon: TrayIcon,
-    /// 菜单项 id（事件匹配用）
+    /// 菜单项 id（事件匹配用；重建菜单后刷新）
     id_listen: MenuId,
     id_settings: MenuId,
     id_stash: MenuId,
@@ -40,47 +39,45 @@ pub fn icon_rgba() -> (Vec<u8>, u32, u32) {
     (rgba, S, S)
 }
 
+/// 菜单 + 菜单项 id
+struct BuiltMenu {
+    menu: Menu,
+    ids: MenuIds,
+}
+
+struct MenuIds {
+    listen: MenuId,
+    settings: MenuId,
+    stash: MenuId,
+    quit: MenuId,
+}
+
 impl TrayService {
     pub fn new() -> Self {
-        let menu = Menu::new();
-        let item_listen = MenuItem::new("开始聆听", true, None);
-        let item_settings = MenuItem::new("设置", true, None);
-        let item_stash = MenuItem::new("暂存列表", true, None);
-        let item_engine = MenuItem::new("引擎状态: 本地 tinyasr（模型待下载）", false, None);
-        let item_quit = MenuItem::new("退出", true, None);
-        menu.append_items(&[
-            &item_listen,
-            &item_settings,
-            &item_stash,
-            &item_engine,
-            &item_quit,
-        ])
-        .ok();
-
-        let (rgba, w, h) = icon_rgba();
-        let icon = tray_icon::Icon::from_rgba(rgba, w, h).expect("托盘图标数据无效");
-
-        let icon = TrayIconBuilder::new()
-            .with_icon(icon)
-            .with_menu(Box::new(menu))
-            .with_tooltip("语笺 VoiceNote — 静默待命")
-            .build()
-            .expect("托盘图标创建失败");
-
+        let built = build_menu(false);
+        let icon = build_icon(built.menu);
         Self {
-            id_listen: item_listen.id().clone(),
-            id_settings: item_settings.id().clone(),
-            id_stash: item_stash.id().clone(),
-            id_quit: item_quit.id().clone(),
+            id_listen: built.ids.listen,
+            id_settings: built.ids.settings,
+            id_stash: built.ids.stash,
+            id_quit: built.ids.quit,
             icon,
         }
+    }
+
+    /// 引擎模型就绪后刷新菜单文案（重建菜单并刷新 id）
+    pub fn set_engine_ready(&mut self, ready: bool) {
+        let built = build_menu(ready);
+        self.id_listen = built.ids.listen;
+        self.id_settings = built.ids.settings;
+        self.id_stash = built.ids.stash;
+        self.id_quit = built.ids.quit;
+        let _ = self.icon.set_menu(Some(Box::new(built.menu)));
     }
 
     /// 每帧轮询：左键单击显示主窗口
     pub fn poll_icon_events(&self, on_show_main: &mut bool) {
         while let Ok(event) = TrayIconEvent::receiver().try_recv() {
-            tracing::info!("托盘图标事件: {event:?}");
-            crate::services::debuglog::log(&format!("icon event: {event:?}"));
             if let TrayIconEvent::Click {
                 button: tray_icon::MouseButton::Left,
                 button_state: tray_icon::MouseButtonState::Up,
@@ -96,8 +93,6 @@ impl TrayService {
     pub fn poll_menu_events(&self) -> Vec<MenuAction> {
         let mut actions = Vec::new();
         while let Ok(event) = MenuEvent::receiver().try_recv() {
-            tracing::info!("菜单事件: id={:?}", event.id);
-            crate::services::debuglog::log(&format!("menu event: id={:?}", event.id));
             let action = if event.id == self.id_listen {
                 MenuAction::StartListening
             } else if event.id == self.id_settings {
@@ -113,6 +108,53 @@ impl TrayService {
         }
         actions
     }
+}
+
+/// 构建菜单（ready：模型就绪文案）
+fn build_menu(ready: bool) -> BuiltMenu {
+    let menu = Menu::new();
+    let item_listen = MenuItem::new("开始聆听", true, None);
+    let item_settings = MenuItem::new("设置", true, None);
+    let item_stash = MenuItem::new("暂存列表", true, None);
+    let item_engine = MenuItem::new(
+        if ready {
+            "引擎状态: 本地 tinyasr ✓"
+        } else {
+            "引擎状态: 本地 tinyasr（模型待下载）"
+        },
+        false,
+        None,
+    );
+    let item_quit = MenuItem::new("退出", true, None);
+    menu.append_items(&[
+        &item_listen,
+        &item_settings,
+        &item_stash,
+        &item_engine,
+        &item_quit,
+    ])
+    .ok();
+    BuiltMenu {
+        menu,
+        ids: MenuIds {
+            listen: item_listen.id().clone(),
+            settings: item_settings.id().clone(),
+            stash: item_stash.id().clone(),
+            quit: item_quit.id().clone(),
+        },
+    }
+}
+
+/// 构建托盘图标
+fn build_icon(menu: Menu) -> TrayIcon {
+    let (rgba, w, h) = icon_rgba();
+    let icon = tray_icon::Icon::from_rgba(rgba, w, h).expect("托盘图标数据无效");
+    TrayIconBuilder::new()
+        .with_icon(icon)
+        .with_menu(Box::new(menu))
+        .with_tooltip("语笺 VoiceNote — 静默待命")
+        .build()
+        .expect("托盘图标创建失败")
 }
 
 /// 菜单动作

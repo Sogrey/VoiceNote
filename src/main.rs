@@ -12,6 +12,12 @@ mod state;
 mod ui;
 
 fn main() -> eframe::Result<()> {
+    // 单实例锁：端口 7878 已占用说明已有实例，直接退出
+    if crate::services::win32::is_port_busy() {
+        tracing::info!("已有实例运行，退出");
+        return Ok(());
+    }
+
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()

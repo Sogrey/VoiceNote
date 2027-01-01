@@ -20,6 +20,7 @@ cpal = "0.15"
 windows = { version = "0.58", features = [
     "Win32_Foundation",
     "Win32_UI_WindowsAndMessaging",
+    "Win32_System_Threading",
 ] }
 # 引擎（阶段三接线）：vendoring Apache-2.0 源码自编译，
 # 绕开 crates.io 0.1.0 的 GPL 元数据标注（仓库实为 Apache-2.0）
