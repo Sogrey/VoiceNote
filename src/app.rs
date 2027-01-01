@@ -163,9 +163,21 @@ impl App for VoiceNoteApp {
                     &mut save_requested,
                 );
 
-                // 暂存列表（阶段三完善为独立窗口）
+                // 暂存列表（阶段三：复制/删除交互）
                 if self.stash_visible {
-                    stash_view::render(ctx, ui, &self.controller.stash_entries());
+                    let mut copy_clicked = false;
+                    let mut remove_id: u64 = 0;
+                    stash_view::render(
+                        ctx,
+                        ui,
+                        &self.controller.stash_entries(),
+                        &mut copy_clicked,
+                        &mut remove_id,
+                    );
+                    if remove_id != 0 {
+                        self.controller.remove_stash_entry(remove_id);
+                    }
+                    let _ = copy_clicked;
                 }
             });
         }

@@ -13,8 +13,7 @@ egui = "0.29"
 tray-icon = "0.20"
 global-hotkey = "0.7"
 arboard = "3"
-# enigo：阶段三文本注入接线时启用
-# enigo = "0.6"
+enigo = "0.6"
 # 音频（阶段二接线）
 cpal = "0.15"
 # Win32 焦点检测（injector）

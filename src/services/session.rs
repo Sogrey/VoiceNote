@@ -233,12 +233,15 @@ impl SessionController {
                 recognition_text.chars().count()
             );
         } else {
-            // 模式A：实时注入（realtime_inject=true 时已实时写入；结束时补最终文本）
-            inner.final_text = recognition_text.clone();
-            tracing::info!(
-                "会话结束，模式A 最终文本（{} 字）",
-                recognition_text.chars().count()
-            );
+            // 模式A：注入最终文本（全选替换；实时注入节流为后续优化项）
+            if !recognition_text.is_empty() {
+                InjectorService::new().inject_final(&recognition_text);
+                tracing::info!(
+                    "会话结束，模式A 已注入（{} 字）",
+                    recognition_text.chars().count()
+                );
+            }
+            inner.final_text = recognition_text;
         }
         inner.text = String::new();
     }
@@ -288,5 +291,10 @@ impl SessionController {
     /// 暂存列表条目（UI 展示）
     pub fn stash_entries(&self) -> Vec<crate::services::stash::StashEntry> {
         self.stash.entries()
+    }
+
+    /// 删除暂存条目
+    pub fn remove_stash_entry(&self, id: u64) {
+        self.stash.remove(id);
     }
 }
