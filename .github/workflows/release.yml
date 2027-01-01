@@ -1,0 +1,70 @@
+name: Release
+
+# 提交远程 main 分支时同时发布 tag 版本（vX.Y.Z，X.Y.Z 取自 Cargo.toml）
+on:
+  push:
+    branches: [main]
+
+jobs:
+  release:
+    name: build & publish (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            runner: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Extract version from Cargo.toml
+        id: ver
+        run: |
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' |
+            ForEach-Object { $_.Matches[0].Groups[1].Value } | Select-Object -First 1)
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Create & push tag
+        env:
+          TAG: v${{ steps.ver.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if (git rev-parse -q --verify "refs/tags/$TAG" > $null) {
+            Write-Host "tag $TAG 已存在，跳过"
+          } else {
+            git tag "$TAG"
+            git push origin "$TAG"
+          }
+
+      - name: Build release
+        run: cargo build --release --target ${{ matrix.target }}
+
+      - name: Publish GitHub Release
+        env:
+          TAG: v${{ steps.ver.outputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $notes = @"
+          ## 语笺 VoiceNote v${{ steps.ver.outputs.version }}
+
+          - 安装包：单 exe（Windows x64），解压即用
+          - 本地识别（tinyasr），音频不出网
+          - 详见仓库 README 与 docs/DESIGN.md
+          "@
+          $notes | Out-File -Encoding utf8 NOTES.md
+          gh release create "$TAG" --title "语笺 VoiceNote $TAG" --notes-file NOTES.md
+          if ($LASTEXITCODE -ne 0) {
+            gh release edit "$TAG" --notes-file NOTES.md
+          }
+          gh release upload "$TAG" "target/${{ matrix.target }}/release/voicenote.exe"

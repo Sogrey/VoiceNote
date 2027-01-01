@@ -1,0 +1,38 @@
+[package]
+name = "voicenote"
+version = "0.1.0"
+edition = "2021"
+description = "语笺 VoiceNote — 静默后台、一键唤起、本地实时语音转文字"
+license = "MIT"
+
+[dependencies]
+# UI（骨架实际使用）
+eframe = "0.29"
+egui = "0.29"
+# 系统交互（阶段二/三接入：骨架代码尚未引用，启用时取消注释）
+# tray-icon = "0.20"      # 托盘
+# global-hotkey = "0.7"  # 全局快捷键
+# arboard = "3"          # 剪贴板
+# enigo = "0.6"          # 模拟键鼠
+# cpal = "0.15"          # 音频采集
+# 引擎（阶段三/五接入）
+# reqwest = { version = "0.12", default-features = false, features = ["json"] }
+# tokio = { version = "1", features = ["rt-multi-thread"] }
+# 配置与日志
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# confy = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# 并发
+parking_lot = "0.12"
+crossbeam-channel = "0.5"
+# 错误
+thiserror = "1"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
