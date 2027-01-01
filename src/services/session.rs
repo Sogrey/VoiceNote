@@ -264,6 +264,10 @@ impl SessionController {
         if mode == InjectorMode::Stash {
             if !recognition_text.is_empty() {
                 InjectorService::new().stash(&recognition_text, &self.stash);
+                // 未检测到输入框：暂存同时写剪贴板，可直接 Ctrl+V 粘贴
+                if let Ok(mut cb) = arboard::Clipboard::new() {
+                    let _ = cb.set_text(&recognition_text);
+                }
             }
             tracing::info!(
                 "会话结束，文本已暂存（{} 字）",
