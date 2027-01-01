@@ -2,6 +2,7 @@
 
 pub mod audio;
 pub mod config;
+pub mod debuglog;
 pub mod hotkey;
 pub mod injector;
 pub mod session;

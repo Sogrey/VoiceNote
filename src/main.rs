@@ -23,6 +23,8 @@ fn main() -> eframe::Result<()> {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([420.0, 560.0])
             .with_title("语笺 VoiceNote")
+            // 启动即隐藏主窗口（创建时隐藏，比运行时命令更可靠）
+            .with_visible(false)
             // 关闭按钮禁用：设置窗口 X 只隐藏到托盘，退出仅走托盘菜单
             .with_close_button(false),
         ..Default::default()

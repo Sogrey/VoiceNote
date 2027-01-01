@@ -33,6 +33,8 @@ pub struct VoiceNoteApp {
     stash_visible: bool,
     /// 退出标志
     quit: bool,
+    /// 帧计数（心跳日志用）
+    frames: u64,
 }
 
 impl VoiceNoteApp {
@@ -64,21 +66,34 @@ impl VoiceNoteApp {
 
         let tray = TrayService::new();
 
+        crate::services::debuglog::log("app started: tray ready, main window hidden at creation");
+
         Self {
             config: RwLock::new(config),
             controller,
             tray,
-            // 启动即进入后台：主窗口隐藏，仅托盘图标
+            // 启动即进入后台：主窗口创建时已隐藏，仅托盘图标
             main_visible: false,
-            main_hidden_sent: false,
+            main_hidden_sent: true,
             stash_visible: false,
             quit: false,
+            frames: 0,
         }
     }
 }
 
 impl App for VoiceNoteApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut Frame) {
+        // 0) 心跳：每 120 帧记录一次，确认事件循环存活
+        self.frames += 1;
+        if self.frames % 120 == 1 {
+            crate::services::debuglog::log(&format!(
+                "tick alive: main_visible={}, state={:?}",
+                self.main_visible,
+                self.controller.state()
+            ));
+        }
+
         // 1) 会话控制器每帧 tick（静音超时/时长上限自动结束）
         self.controller.tick();
 
@@ -165,6 +180,7 @@ impl App for VoiceNoteApp {
 
 impl VoiceNoteApp {
     fn handle_menu(&mut self, action: MenuAction, ctx: &egui::Context) {
+        crate::services::debuglog::log(&format!("menu action handled: {action:?}"));
         match action {
             MenuAction::StartListening => self.controller.on_hotkey_pressed(),
             MenuAction::ShowSettings => self.main_visible = true,
