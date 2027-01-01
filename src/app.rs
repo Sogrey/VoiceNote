@@ -72,8 +72,9 @@ impl VoiceNoteApp {
             config: RwLock::new(config),
             controller,
             tray,
-            // 启动即进入后台：主窗口创建时已隐藏，仅托盘图标
+            // 启动即进入后台：首帧发送隐藏命令（创建时隐藏会导致视口命令失效）
             main_visible: false,
+            main_hidden_sent: false,
             main_was_hidden: true,
             stash_visible: false,
             quit: false,
@@ -113,14 +114,16 @@ impl App for VoiceNoteApp {
                 self.main_was_hidden = false;
             }
             ctx.send_viewport_cmd_to(main_id, egui::ViewportCommand::Visible(true));
-        } else {
-            // 隐藏（含 Esc）：同步隐藏命令
+        } else if !self.main_hidden_sent {
+            crate::services::debuglog::log("sending Visible(false) on first frame");
             ctx.send_viewport_cmd_to(main_id, egui::ViewportCommand::Visible(false));
+            self.main_hidden_sent = true;
         }
-        // Esc 隐藏设置窗口（不退出应用）
+        // Esc 隐藏设置窗口（不退出应用；重置标志以重发隐藏命令）
         if self.main_visible && ctx.input(|i| i.key_down(egui::Key::Escape)) {
             self.main_visible = false;
             self.main_was_hidden = true;
+            self.main_hidden_sent = false;
         }
 
         // 3) 主窗口（设置页）——可见时渲染
