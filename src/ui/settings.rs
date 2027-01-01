@@ -82,6 +82,23 @@ pub fn render(
         });
     });
 
+    ui.collapsing("采集源", |ui| {
+        let mut cfg = config.write();
+        egui::ComboBox::from_id_salt("capture_mode")
+            .selected_text(match cfg.capture.as_str() {
+                "system" => "系统声音（录电脑播放，无麦场景）",
+                _ => "麦克风",
+            })
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut cfg.capture, "mic".to_owned(), "麦克风");
+                ui.selectable_value(
+                    &mut cfg.capture,
+                    "system".to_owned(),
+                    "系统声音（录电脑播放）",
+                );
+            });
+    });
+
     ui.collapsing("语言与输出", |ui| {
         ui.label("识别语言：中文（zh-CN）");
         ui.checkbox(&mut config.write().realtime_inject, "输入框聚焦时实时写入");

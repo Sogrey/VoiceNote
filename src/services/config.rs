@@ -51,10 +51,18 @@ pub struct Config {
     pub realtime_inject: bool,
     /// 快捷键模式：toggle（按下开始/再按结束）| hold（按住说话/松开结束）
     pub hotkey_mode: String,
+    /// 采集源：mic（麦克风）| system（系统声音 loopback，无麦场景）
+    #[serde(default = "default_capture")]
+    pub capture: String,
     /// 是否显示状态浮窗
     pub show_status_window: bool,
     /// VAD 参数
     pub vad: VadConfig,
+}
+
+/// 默认采集源
+fn default_capture() -> String {
+    "mic".to_owned()
 }
 
 impl Default for Config {
@@ -67,6 +75,7 @@ impl Default for Config {
             auto_paste: true,
             realtime_inject: true,
             hotkey_mode: "toggle".into(),
+            capture: "mic".into(),
             show_status_window: true,
             vad: VadConfig::default(),
         }

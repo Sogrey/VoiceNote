@@ -111,7 +111,9 @@ impl SessionController {
             return None;
         }
 
-        let rx = match inner.audio.start() {
+        let capture = crate::services::audio::CaptureMode::parse(&self.config.lock().capture)
+            .unwrap_or(crate::services::audio::CaptureMode::Mic);
+        let rx = match inner.audio.start(capture) {
             Ok(rx) => rx,
             Err(e) => {
                 tracing::error!("麦克风启动失败: {e}");
@@ -122,7 +124,8 @@ impl SessionController {
         };
 
         // ASR 会话（tinyasr 流式）
-        match self.engine.start("zh-CN") {
+        // vendored tinyasr 需要 BCP-47 代码（zh-Hans），非 zh-CN
+        match self.engine.start("zh-Hans") {
             Ok(session) => inner.asr = Some(session),
             Err(e) => {
                 tracing::error!("ASR 会话创建失败: {e}");
