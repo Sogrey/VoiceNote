@@ -13,8 +13,10 @@ mod ui;
 
 fn main() -> eframe::Result<()> {
     // 单实例锁：端口 7878 已占用说明已有实例，直接退出
+    // 单实例锁：端口 7878 已占用说明已有实例——把它的窗口唤到前台后退出
     if crate::services::win32::is_port_busy() {
-        tracing::info!("已有实例运行，退出");
+        tracing::info!("已有实例运行，唤起其窗口后退出");
+        crate::services::win32::set_window_visible(crate::services::win32::MAIN_WINDOW_TITLE, true);
         return Ok(());
     }
 
