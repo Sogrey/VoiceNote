@@ -6,12 +6,13 @@ use parking_lot::RwLock;
 use crate::services::config::Config;
 use crate::services::session::SessionController;
 
-/// 设置页渲染（配置双向绑定，保存即时生效）
+/// 设置页渲染（配置双向绑定；保存点击置 save_requested，由 App 统一处理副作用）
 pub fn render(
     _ctx: &egui::Context,
     ui: &mut egui::Ui,
     config: &mut RwLock<Config>,
-    controller: &SessionController,
+    _controller: &SessionController,
+    save_requested: &mut bool,
 ) {
     ui.collapsing("识别引擎", |ui| {
         ui.label("本地（tinyasr，不出网）— 默认");
@@ -27,17 +28,17 @@ pub fn render(
             {
                 let mut cfg = config.write();
                 egui::ComboBox::from_id_salt("hotkey_mode")
-                    .selected_text(cfg.hotkey_mode.clone())
+                    .selected_text(mode_display(&cfg.hotkey_mode))
                     .show_ui(ui, |ui| {
                         ui.selectable_value(
                             &mut cfg.hotkey_mode,
                             "toggle".to_owned(),
-                            "按下开始/再按结束",
+                            "按下开始，再按结束",
                         );
                         ui.selectable_value(
                             &mut cfg.hotkey_mode,
                             "hold".to_owned(),
-                            "按住说话/松开结束",
+                            "按住说话，松开结束",
                         );
                     });
             }
@@ -65,12 +66,20 @@ pub fn render(
 
     ui.separator();
     if ui.button("保存配置").clicked() {
-        let cfg = config.write().clone();
-        if let Err(e) = cfg.save() {
+        if let Err(e) = config.write().save() {
             ui.colored_label(egui::Color32::RED, &format!("保存失败: {e}"));
         } else {
-            controller.set_config(cfg);
-            ui.label("配置已保存并即时生效");
+            *save_requested = true;
+            ui.label("配置已保存，正在生效…");
         }
+    }
+}
+
+/// 模式值 → 中文显示
+fn mode_display(value: &str) -> String {
+    match value {
+        "toggle" => "按下开始，再按结束".to_owned(),
+        "hold" => "按住说话，松开结束".to_owned(),
+        other => other.to_owned(),
     }
 }

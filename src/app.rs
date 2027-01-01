@@ -23,6 +23,10 @@ pub struct VoiceNoteApp {
     pub config: RwLock<Config>,
     /// 会话控制器（快捷键/采集/VAD 编排）
     controller: Arc<SessionController>,
+    /// 快捷键服务（保存配置后重新注册）
+    hotkey: HotkeyService,
+    /// 快捷键事件通道（服务重注册时复用）
+    hotkey_tx: crossbeam_channel::Sender<bool>,
     /// 托盘
     tray: TrayService,
     /// 主窗口是否显示
@@ -33,8 +37,6 @@ pub struct VoiceNoteApp {
     main_was_hidden: bool,
     /// 暂存列表是否显示（阶段三完善交互）
     stash_visible: bool,
-    /// 退出标志
-    quit: bool,
     /// 帧计数（心跳日志用）
     frames: u64,
 }
@@ -68,18 +70,21 @@ impl VoiceNoteApp {
 
         let tray = TrayService::new();
 
-        crate::services::debuglog::log("app started: tray ready, main window hidden at creation");
+        crate::services::debuglog::log(
+            "app started: tray ready, main window hidden on first frame",
+        );
 
         Self {
             config: RwLock::new(config),
             controller,
+            hotkey,
+            hotkey_tx,
             tray,
             // 启动即进入后台：首帧发送隐藏命令（创建时隐藏会导致视口命令失效）
             main_visible: false,
             main_hidden_sent: false,
             main_was_hidden: true,
             stash_visible: false,
-            quit: false,
             frames: 0,
         }
     }
@@ -129,6 +134,7 @@ impl App for VoiceNoteApp {
         }
 
         // 3) 主窗口（设置页）——可见时渲染
+        let mut save_requested = false;
         if self.main_visible {
             CentralPanel::default().show(ctx, |ui| {
                 ui.heading("语笺 VoiceNote");
@@ -149,7 +155,13 @@ impl App for VoiceNoteApp {
                 }
 
                 ui.separator();
-                settings::render(ctx, ui, &mut self.config, &self.controller);
+                settings::render(
+                    ctx,
+                    ui,
+                    &mut self.config,
+                    &self.controller,
+                    &mut save_requested,
+                );
 
                 // 暂存列表（阶段三完善为独立窗口）
                 if self.stash_visible {
@@ -177,11 +189,16 @@ impl App for VoiceNoteApp {
                 },
             );
         } else {
-            ctx.send_viewport_cmd_to(overlay_id, egui::ViewportCommand::Close);
+            // 注意：该版本 Close 命令不生效，用 Visible(false) 隐藏浮窗
+            ctx.send_viewport_cmd_to(overlay_id, egui::ViewportCommand::Visible(false));
         }
 
-        if self.quit {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        // 5) 保存请求：快捷键重注册 + 控制器热更新
+        if save_requested {
+            let cfg = self.config.read().clone();
+            self.reregister_hotkey(&cfg.global_hotkey);
+            self.controller.set_config(cfg);
+            crate::services::debuglog::log("config saved & applied");
         }
 
         ctx.request_repaint();
@@ -195,8 +212,19 @@ impl VoiceNoteApp {
             MenuAction::StartListening => self.controller.on_hotkey_pressed(),
             MenuAction::ShowSettings => self.main_visible = true,
             MenuAction::ShowStash => self.stash_visible = true,
-            MenuAction::Quit => self.quit = true,
+            // eframe 0.29 的 ViewportCommand::Close 不会退出应用，
+            // 走 Win32 WM_CLOSE 触发系统 CloseRequested 正常退出
+            MenuAction::Quit => {
+                crate::services::win32::close_main_window();
+            }
         }
         let _ = ctx;
+    }
+
+    /// 重新注册全局快捷键（配置保存后调用）
+    fn reregister_hotkey(&self, combo: &str) {
+        if let Err(e) = self.hotkey.reregister(combo, self.hotkey_tx.clone()) {
+            tracing::error!("快捷键重注册失败: {e}");
+        }
     }
 }

@@ -60,7 +60,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            global_hotkey: "Ctrl+Shift+V".into(),
+            global_hotkey: "RCtrl".into(),
             engine: "local".into(),
             cloud: CloudConfig::default(),
             language: "zh-CN".into(),

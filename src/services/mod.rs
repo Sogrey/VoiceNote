@@ -9,3 +9,4 @@ pub mod session;
 pub mod stash;
 pub mod tray;
 pub mod vad;
+pub mod win32;
