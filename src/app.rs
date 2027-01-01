@@ -27,6 +27,8 @@ pub struct VoiceNoteApp {
     tray: TrayService,
     /// 主窗口是否显示
     main_visible: bool,
+    /// 主窗口隐藏命令是否已发送（首帧隐藏 + Esc 重发控制）
+    main_hidden_sent: bool,
     /// 主窗口是否曾隐藏（首帧可见计时用）
     main_was_hidden: bool,
     /// 暂存列表是否显示（阶段三完善交互）
