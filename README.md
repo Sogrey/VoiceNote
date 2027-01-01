@@ -37,5 +37,3 @@ cargo build --release # 发布构建（单 exe，strip + LTO）
 ## 许可证
 
 MIT
-
-> AI生成

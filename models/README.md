@@ -23,5 +23,3 @@
 ## 备选引擎
 
 - **sherpa-onnx streaming zipformer**：中文准确率更优（CER ~4.2，AISHELL-1），模型更大，作为「高精度本地模式」v2 扩展位。
-
-> AI生成
