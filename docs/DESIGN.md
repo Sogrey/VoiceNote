@@ -59,7 +59,19 @@
 - 附带 tinylid 语言识别（78 语言，4 MiB）
 - 桌面/mobile/WASM 全平台，SIMD 内核（x86_64 AVX2/AVX-512 VNNI）
 
-**备选：sherpa-onnx streaming zipformer**——中文流式更准（AISHELL-1 CER ~4.2%，参考公开基准），但模型更大、需 ONNX Runtime 依赖；作为「高精度本地模式」保留扩展位。
+**备选：sherpa-onnx streaming zipformer**（v2 高精度可选引擎，评估依据见下）——中文流式更准（large/xlarge 档 AISHELL 系基准显著优于 tinyasr 级别），官方 Rust crate（`sherpa-onnx`，Apache-2.0 无许可证争议），但模型体积 2–4 倍、需链接 C++ 原生库 + ONNX Runtime（Windows 分发带 dll），无二遍精修。
+
+**sherpa-onnx 评估依据（2027-01-01，调研 k2-fsa 官方文档与 crates.io）**：
+
+| 中文流式模型（int8） | 体积 | RTF（单线程 CPU） | 定位 |
+| --- | --- | --- | --- |
+| multi-zh-hans-2023-12（small） | ~69MB | 0.088 | 轻量档 |
+| zh-int8-2025-06-30（large） | ~161MB | 0.15 | 高准档 |
+| zh-xlarge-int8-2025-06-30 | ~736MB | 0.46 | 顶配档 |
+
+- **优势**：官方 safe Rust wrapper（docs.rs 流式 OnlineRecognizer 完整示例）；生态成熟——话轮结束 endpoint rules、hotwords 上下文偏置、独立 Silero VAD；Apache-2.0 许可证干净
+- **代价**：非纯 Rust（sherpa-onnx C++ 库 + ONNX Runtime 原生依赖，Windows 分发需带 dll）；streaming 仅 greedy 解码，无二遍精修；模型最小档 69MB 已是 tinyasr 的 2 倍
+- **结论**：适合 v2「高精度本地模式」可选引擎（large 161MB 档），不作 v1 默认——tinyasr 已接线、40MB、纯 Rust、二遍精修对「实时上屏 + 最终质量」体验更合适。真机验收若准确率不满意，trait 抽象已就绪，换一个 LocalEngine 实现即可切换
 
 **云端引擎（OpenAI 兼容 HTTP，可选扩展）**：对接 OpenAI 兼容端点，可配置 base_url / api_key / model。因产品初衷为不出网，该模式**默认关闭**，开启时明确告知音频将上传，仅作为高精度场景的备选。
 
@@ -67,7 +79,7 @@
 
 | 维度 | tinyasr | sherpa-onnx zipformer | Whisper(faster-whisper) | 云端 API |
 | --- | --- | --- | --- | --- |
-| 模型体积 | 30–38 MiB | 100MB+ | 1.5GB | — |
+| 模型体积 | 30–38 MiB | 69–736MB（分档） | 1.5GB | — |
 | 流式 | ✅ 原生两遍 | ✅ 流式 | ❌ 非流式 | ✅ 可流式 |
 | 中文准确率 | CER 9.2 (CV17) | CER ~4.2 (AISHELL) | 优 | 优 |
 | Rust 集成 | ✅ 原生库 | ✅ binding | ❌ Python sidecar | ✅ HTTP |
