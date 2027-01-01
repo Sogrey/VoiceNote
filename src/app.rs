@@ -145,23 +145,22 @@ impl App for VoiceNoteApp {
         }
 
         // 3) 主窗口可见性：Win32 ShowWindow 直达（egui Visible 命令实测不可靠）
-        if self.main_visible {
-            // 显示：仅状态变化帧发送
-            if self.main_win_state != Some(true) {
-                crate::services::win32::set_window_visible(
-                    crate::services::win32::MAIN_WINDOW_TITLE,
-                    true,
-                );
-                self.main_win_state = Some(true);
+        // 主窗口：屏外（启动）/ 屏内（设置打开）。隐藏会杀死 eframe 重绘循环，
+        // 用 SetWindowPos 移动代替 SW_HIDE。
+        if self.main_visible != self.main_win_state.unwrap_or(false) {
+            if self.main_visible {
+                crate::services::win32::move_window_onscreen();
+            } else {
+                crate::services::win32::move_window_offscreen();
             }
-        } else {
-            // 隐藏：eframe 首帧后会自动显示根窗口（post_rendering），
-            // 必须每帧重发 SW_HIDE 压制（ShowWindow 对已隐藏窗口是廉价空操作）
-            crate::services::win32::set_window_visible(
-                crate::services::win32::MAIN_WINDOW_TITLE,
-                false,
-            );
-            self.main_win_state = Some(false);
+            self.main_win_state = Some(self.main_visible);
+        }
+        // 启动期诊断：前 30 帧逐段记录，确认事件循环存活
+        if self.frames < 30 {
+            crate::services::debuglog::log(&format!(
+                "frame {} post-window: main_visible={}",
+                self.frames, self.main_visible
+            ));
         }
         // Esc 隐藏设置窗口（不退出应用）
         if self.main_visible && ctx.input(|i| i.key_down(egui::Key::Escape)) {

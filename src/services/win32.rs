@@ -1,15 +1,15 @@
-//! Win32 辅助：窗口查找/显隐/关闭 + 单实例锁
+//! Win32 辅助：窗口查找/显隐/屏外移动 + 单实例锁
 //!
 //! eframe 0.29 的程序化 ViewportCommand（Visible/Close）实测不可靠，
-//! 托盘菜单动作改用 Win32 直达：EnumWindows 按进程 ID 找窗口 →
-//! ShowWindow(SW_SHOW/SW_HIDE) / PostMessageW(WM_CLOSE)。
-//! 按 PID 查找免疫窗口标题匹配问题。
+//! 托盘菜单动作改用 Win32 直达。关键教训：**隐藏主窗口会杀死 eframe
+//! 的重绘循环**（隐藏窗口收不到 RedrawRequested → update() 不再被
+//! 调用）——所以主窗口用「移到屏幕外」代替隐藏，保持重绘循环存活。
 
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{BOOL, HWND, LPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, SendMessageW,
-    ShowWindow, SW_HIDE, SW_SHOW, WM_CLOSE,
+    EnumWindows, GetWindowTextW, GetWindowThreadProcessId, SendMessageW, SetWindowPos, ShowWindow,
+    HWND_BOTTOM, HWND_TOP, SWP_NOACTIVATE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, WM_CLOSE,
 };
 
 /// 主窗口标题（与 ViewportBuilder::with_title 一致；备用匹配）
@@ -24,7 +24,8 @@ pub fn is_port_busy() -> bool {
     TcpListener::bind("127.0.0.1:7878").is_err()
 }
 
-/// 按进程 ID 枚举顶层窗口，返回第一个可见的带标题窗口（主窗口）
+/// 按进程 ID 枚举顶层窗口，返回第一个带标题的窗口（不要求可见——
+/// 隐藏窗口也要能找到）
 fn find_main_window_by_pid() -> Option<HWND> {
     unsafe {
         let mut result: Option<HWND> = None;
@@ -41,7 +42,7 @@ unsafe extern "system" fn enum_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
     if pid == std::process::id() {
         let mut buf = vec![0u16; 256];
         let n = GetWindowTextW(hwnd, &mut buf);
-        if n > 0 && IsWindowVisible(hwnd) != BOOL(0) {
+        if n > 0 {
             *target = Some(hwnd);
             return BOOL(0); // 找到即停
         }
@@ -49,19 +50,66 @@ unsafe extern "system" fn enum_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
     BOOL(1)
 }
 
-/// 按标题设置窗口可见性（ShowWindow 直达，绕过 egui 视口命令）
-pub fn set_window_visible(title: &str, visible: bool) -> bool {
+/// 按标题查找窗口
+fn find_window_by_title(title: &str) -> Option<HWND> {
     unsafe {
         let wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
-        let mut hwnd =
-            windows::Win32::UI::WindowsAndMessaging::FindWindowW(None, PCWSTR(wide.as_ptr()))
-                .ok()
-                .filter(|h| !h.is_invalid());
-        if hwnd.is_none() {
-            // 标题匹配失败时按 PID 兜底
-            hwnd = find_main_window_by_pid();
+        match windows::Win32::UI::WindowsAndMessaging::FindWindowW(None, PCWSTR(wide.as_ptr())) {
+            Ok(h) if !h.is_invalid() => Some(h),
+            _ => None,
         }
-        let Some(hwnd) = hwnd else {
+    }
+}
+
+/// 查找主窗口（标题优先，PID 兜底）
+fn find_main_window() -> Option<HWND> {
+    find_window_by_title(MAIN_WINDOW_TITLE).or_else(|| find_main_window_by_pid())
+}
+
+/// 主窗口移到屏幕外（保持「可见」让 eframe 持续重绘）
+pub fn move_window_offscreen() -> bool {
+    unsafe {
+        let Some(hwnd) = find_main_window() else {
+            tracing::error!("未找到主窗口（移屏外失败）");
+            return false;
+        };
+        let _ = SetWindowPos(
+            hwnd,
+            HWND_BOTTOM,
+            -10000,
+            -10000,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        );
+        true
+    }
+}
+
+/// 主窗口移回屏幕并前置
+pub fn move_window_onscreen() -> bool {
+    unsafe {
+        let Some(hwnd) = find_main_window() else {
+            tracing::error!("未找到主窗口（移回失败）");
+            return false;
+        };
+        let _ = SetWindowPos(
+            hwnd,
+            HWND_TOP,
+            100,
+            100,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        );
+        true
+    }
+}
+
+/// 按标题设置窗口可见性（浮窗用：ShowWindow 直达，绕过 egui 视口命令）
+pub fn set_window_visible(title: &str, visible: bool) -> bool {
+    unsafe {
+        let Some(hwnd) = find_window_by_title(title) else {
             if visible {
                 tracing::error!("未找到窗口: {title}");
             }
@@ -77,12 +125,14 @@ pub fn set_window_visible(title: &str, visible: bool) -> bool {
 #[allow(dead_code)]
 pub fn close_main_window() -> bool {
     unsafe {
-        // 优先按 PID 查找（免疫标题匹配问题）
-        let Some(hwnd) = find_main_window_by_pid() else {
-            tracing::error!("EnumWindows 未找到主窗口");
+        let Some(hwnd) = find_main_window() else {
+            tracing::error!("未找到主窗口");
             return false;
         };
         let _ = SendMessageW(hwnd, WM_CLOSE, None, None);
         true
     }
 }
+
+#[allow(dead_code)]
+fn unused_visible_marker(_b: BOOL) {}
