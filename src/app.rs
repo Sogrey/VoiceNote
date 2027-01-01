@@ -39,6 +39,8 @@ pub struct VoiceNoteApp {
     engine_ready: bool,
     /// 状态浮窗当前是否显示（隐藏命令仅切换帧发送）
     overlay_active: bool,
+    /// 快捷键录制中（设置页按下按键捕获）
+    hotkey_capturing: bool,
     /// 错误文本展示截止（会话失败时浮窗显示 6 秒）
     error_until: Option<std::time::Instant>,
     /// 暂存列表是否显示（阶段三完善交互）
@@ -96,6 +98,7 @@ impl VoiceNoteApp {
             main_win_state: None,
             engine_ready: false,
             overlay_active: false,
+            hotkey_capturing: false,
             error_until: None,
             stash_visible: false,
             frames: 0,
@@ -189,6 +192,7 @@ impl App for VoiceNoteApp {
                     &self.controller,
                     &mut save_requested,
                     self.hotkey_error.as_deref(),
+                    &mut self.hotkey_capturing,
                 );
 
                 // 暂存列表（阶段三：复制/删除交互）
