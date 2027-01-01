@@ -275,10 +275,11 @@ impl VoiceNoteApp {
             MenuAction::StartListening => self.controller.on_hotkey_pressed(),
             MenuAction::ShowSettings => self.main_visible = true,
             MenuAction::ShowStash => self.stash_visible = true,
-            // eframe 0.29 的 ViewportCommand::Close 不会退出应用，
-            // 走 Win32 WM_CLOSE 触发系统 CloseRequested 正常退出
+            // 退出：Win32 消息对隐藏窗口不可靠，直接终止进程
+            //（托盘菜单事件送达已被日志反复证实；托盘应用无需优雅关闭）
             MenuAction::Quit => {
-                crate::services::win32::close_main_window();
+                crate::services::debuglog::log("quit: process exit");
+                std::process::exit(0);
             }
         }
         let _ = ctx;
