@@ -7,12 +7,10 @@
 //! 线程模型：采集线程持有流；stop() 发信号后退出。
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{SampleFormat, StreamConfig};
+use cpal::StreamConfig;
 use crossbeam_channel::{bounded, Receiver, Sender};
 use windows::core::GUID;
-use windows::Win32::Media::Audio::{
-    IAudioCaptureClient, IAudioClient, IMMDeviceEnumerator, WAVEFORMATEX,
-};
+use windows::Win32::Media::Audio::{IAudioCaptureClient, IAudioClient, IMMDeviceEnumerator};
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
 
 use crate::error::{Result, VoiceNoteError};
@@ -185,7 +183,6 @@ fn push_resampled(tx: &Sender<Vec<f32>>, samples: &[f32], ratio: f32) {
 /// IMMDeviceEnumerator → 默认渲染设备 → IAudioClient（LOOPBACK）
 /// → IAudioCaptureClient → 取缓冲。
 unsafe fn run_loopback_capture(tx: Sender<Vec<f32>>, stop_rx: Receiver<()>) -> Result<()> {
-    use windows::core::Interface;
     use windows::Win32::Media::Audio::{
         EDataFlow, ERole, AUDCLNT_SHAREMODE, AUDCLNT_STREAMFLAGS_LOOPBACK,
     };

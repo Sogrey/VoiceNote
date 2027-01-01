@@ -26,7 +26,6 @@ pub fn icon_rgba() -> (Vec<u8>, u32, u32) {
 pub fn listening_icon_rgba(t: f32) -> (Vec<u8>, u32, u32) {
     const S: u32 = 32;
     let mut rgba = vec![0u8; (S * S * 4) as usize];
-    let orange = [255, 140, 0];
     let dark = [20, 20, 24];
 
     for y in 0..S {

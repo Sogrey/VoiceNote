@@ -11,7 +11,6 @@ eframe = "0.29"
 egui = "0.29"
 # 系统交互（阶段二接线）
 tray-icon = "0.20"
-global-hotkey = "0.7"
 arboard = "3"
 enigo = "0.6"
 # 音频（阶段二接线）

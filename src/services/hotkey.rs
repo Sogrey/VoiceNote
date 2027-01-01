@@ -1,141 +1,191 @@
-//! 全局快捷键（global-hotkey 0.7）
+//! 全局快捷键（Win32 RegisterHotKey 自实现）
 //!
-//! 支持单键（如右 Ctrl）与组合键；事件经 crossbeam 通道转发给主线程轮询。
-//! 注册冲突返回错误，由 UI 提示换键。
+//! global-hotkey 0.7 的 VK 映射表缺 ControlRight（右 Ctrl 注册报
+//! Unknown VKCode），弃用该库：自建消息窗口 + RegisterHotKey，
+//! 任意键位支持（单键右/左 Ctrl、字母、组合键…）。
+//! 事件经 crossbeam 通道转发给控制器。
 
-use global_hotkey::hotkey::{Code, HotKey, Modifiers};
+use parking_lot::Mutex;
+
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, RegisterClassExW,
+    TranslateMessage, HMENU, HWND_MESSAGE, MSG, WM_HOTKEY, WNDCLASSEXW, WNDCLASS_STYLES,
+};
 
 use crate::error::{Result, VoiceNoteError};
+/// Win32 修饰键标志
+const MOD_CONTROL: u32 = 0x0002;
+const MOD_SHIFT: u32 = 0x0004;
+const MOD_ALT: u32 = 0x0001;
+const MOD_WIN: u32 = 0x0008;
+/// 不重复触发（按住不连发）
+const MOD_NOREPEAT: u32 = 0x4000;
 
 /// 快捷键服务
 pub struct HotkeyService {
-    mgr: global_hotkey::GlobalHotKeyManager,
-    /// 当前组合键（保存配置后可更新）
-    combo: parking_lot::Mutex<String>,
-    /// 已注册的 HotKey（unregister 用）
-    hotkey: parking_lot::Mutex<Option<HotKey>>,
+    combo: Mutex<String>,
 }
 
-/// 把 "RCtrl" / "Ctrl+Shift+V" / "右Ctrl" 解析为 HotKey
-pub fn parse_combo(combo: &str) -> Result<HotKey> {
-    let mut mods = Modifiers::empty();
+/// 把 "RCtrl" / "Ctrl+Shift+V" / "右Ctrl" 解析为 (修饰键, 虚拟键码)
+fn parse_combo(combo: &str) -> Result<(u32, u32)> {
+    let mut mods = 0u32;
     let mut key_part: Option<String> = None;
     for part in combo.split('+') {
         let p = part.trim().to_lowercase();
         match p.as_str() {
-            "ctrl" | "control" => mods |= Modifiers::CONTROL,
-            "shift" => mods |= Modifiers::SHIFT,
-            "alt" => mods |= Modifiers::ALT,
-            "win" | "super" | "meta" => mods |= Modifiers::SUPER,
+            "ctrl" | "control" => mods |= MOD_CONTROL,
+            "shift" => mods |= MOD_SHIFT,
+            "alt" => mods |= MOD_ALT,
+            "win" | "super" | "meta" => mods |= MOD_WIN,
             "" => {}
             other => key_part = Some(other.to_string()),
         }
     }
     let key_part =
         key_part.ok_or_else(|| VoiceNoteError::Hotkey(format!("快捷键缺少主键: {combo}")))?;
-    let code = parse_key(&key_part)?;
-    Ok(HotKey::new(Some(mods), code))
+    let vk = key_to_vk(&key_part)
+        .ok_or_else(|| VoiceNoteError::Hotkey(format!("不支持快捷键主键: {key_part}")))?;
+    Ok((mods, vk))
 }
 
-fn parse_key(s: &str) -> Result<Code> {
-    // 单键快捷键（右 Ctrl / 字母 / Enter / Esc / Space 等）
-    let name = normalize_key_name(s);
-    code_from_name(&name)
-}
-
-/// 归一化主键名：右Ctrl → ControlRight；单字母 → KeyA 形式
-fn normalize_key_name(s: &str) -> String {
-    let t = s.trim().to_lowercase();
-    match t.as_str() {
-        "rctrl" | "右ctrl" | "右control" | "rcontrol" => "ControlRight".to_owned(),
-        "lctrl" | "左ctrl" | "leftcontrol" => "ControlLeft".to_owned(),
-        _ => {
-            if t.len() == 1 {
-                let c = t.chars().next().unwrap();
-                format!("Key{}", c.to_ascii_uppercase())
-            } else {
-                format!("Key{}", t)
+/// 主键名 → Win32 虚拟键码
+fn key_to_vk(s: &str) -> Option<u32> {
+    if s.is_empty() {
+        return None;
+    }
+    match s.to_lowercase().as_str() {
+        "rctrl" | "右ctrl" | "右control" | "rcontrol" => return Some(0xA2),
+        "lctrl" | "左ctrl" | "leftcontrol" => return Some(0xA0),
+        "enter" => return Some(0x0D),
+        "space" => return Some(0x20),
+        "esc" | "escape" => return Some(0x1B),
+        _ => {}
+    }
+    // 字母 A-Z / 数字 0-9
+    if s.len() == 1 {
+        let c = s.chars().next().unwrap();
+        if c.is_ascii_alphabetic() {
+            return Some(c.to_ascii_uppercase() as u32 - 'A' as u32 + 0x41);
+        }
+        if c.is_ascii_digit() {
+            return Some(c.to_digit(10)? + 0x30);
+        }
+    }
+    // 功能键 F1-F12
+    if let Some(n) = s.strip_prefix('f') {
+        if let Ok(n) = n.parse::<u32>() {
+            if (1..=12).contains(&n) {
+                return Some(0x70 + n - 1);
             }
         }
     }
+    None
 }
 
-fn code_from_name(name: &str) -> Result<Code> {
-    use global_hotkey::hotkey::Code::*;
-    let code: Code = match name {
-        "ControlRight" => ControlRight,
-        "ControlLeft" => ControlLeft,
-        "KeyV" => KeyV,
-        "KeyC" => KeyC,
-        "KeyD" => KeyD,
-        "KeyS" => KeyS,
-        "KeyF" => KeyF,
-        "KeyA" => KeyA,
-        "KeyG" => KeyG,
-        "KeyT" => KeyT,
-        "KeyB" => KeyB,
-        "KeyN" => KeyN,
-        "KeyM" => KeyM,
-        "KeySpace" | "Space" => Space,
-        "KeyEnter" | "Enter" => Enter,
-        "KeyEsc" | "Escape" => Escape,
-        other => {
-            return Err(VoiceNoteError::Hotkey(format!(
-                "暂不支持快捷键主键: {other}（v1 支持字母/右Ctrl/Enter/Esc/Space）"
-            )))
-        }
-    };
-    Ok(code)
-}
+/// 消息窗口类名
+const CLASS_NAME: &str = "VoiceNoteHotkeyWindow";
 
 impl HotkeyService {
     pub fn new(combo: &str) -> Result<Self> {
-        let hotkey = parse_combo(combo)?;
-        let mgr = global_hotkey::GlobalHotKeyManager::new()
-            .map_err(|e| VoiceNoteError::Hotkey(e.to_string()))?;
+        parse_combo(combo)?; // 启动即校验键位
         Ok(Self {
-            mgr,
-            combo: parking_lot::Mutex::new(combo.to_string()),
-            hotkey: parking_lot::Mutex::new(Some(hotkey)),
+            combo: Mutex::new(combo.to_string()),
         })
+    }
+
+    /// 注册快捷键（在独立线程的消息循环里），事件经 tx 转发
+    pub fn register(&self, tx: crossbeam_channel::Sender<bool>) -> Result<()> {
+        let combo = self.combo.lock().clone();
+        let combo_for_log = combo.clone();
+        std::thread::Builder::new()
+            .name("voicenote-hotkey".into())
+            .spawn(move || {
+                let _ = unsafe { run_hotkey_thread(combo, tx) };
+            })
+            .map_err(|e| VoiceNoteError::Hotkey(e.to_string()))?;
+        tracing::info!("全局快捷键已注册: {combo_for_log}");
+        Ok(())
     }
 
     /// 更新组合键并重新注册（保存配置后调用）
     pub fn reregister(&self, combo: &str, tx: crossbeam_channel::Sender<bool>) -> Result<()> {
-        let _ = self.unregister();
-        self.register_with(combo.to_string(), tx)
+        *self.combo.lock() = combo.to_string();
+        self.register(tx)
     }
+}
 
-    /// 注册当前组合键，事件经 tx 转发（pressed=true 表示按下）
-    pub fn register(&self, tx: crossbeam_channel::Sender<bool>) -> Result<()> {
-        let combo = self.combo.lock().clone();
-        self.register_with(combo, tx)
-    }
+/// 快捷键线程：消息窗口 → RegisterHotKey → 消息循环 → 通道
+unsafe fn run_hotkey_thread(combo: String, tx: crossbeam_channel::Sender<bool>) -> Result<()> {
+    use windows::core::PCWSTR;
 
-    fn register_with(&self, combo: String, tx: crossbeam_channel::Sender<bool>) -> Result<()> {
-        *self.combo.lock() = combo.clone();
-        let hotkey = parse_combo(&combo)?;
-        *self.hotkey.lock() = Some(hotkey.clone());
-        global_hotkey::GlobalHotKeyEvent::set_event_handler(Some(
-            move |event: global_hotkey::GlobalHotKeyEvent| {
-                let pressed = event.state() == global_hotkey::HotKeyState::Pressed;
-                // 通道满则丢弃（App 每帧轮询，丢一帧无碍）
-                let _ = tx.send(pressed);
-            },
-        ));
-        self.mgr
-            .register(hotkey)
-            .map_err(|e| VoiceNoteError::Hotkey(e.to_string()))?;
-        tracing::info!("全局快捷键已注册: {combo}");
-        Ok(())
-    }
+    let (mods, vk) = parse_combo(&combo)?;
 
-    pub fn unregister(&self) -> Result<()> {
-        if let Some(hotkey) = self.hotkey.lock().clone() {
-            self.mgr
-                .unregister(hotkey)
-                .map_err(|e| VoiceNoteError::Hotkey(e.to_string()))?;
+    // 注册窗口类（WNDCLASSEXW）
+    let class_wide: Vec<u16> = CLASS_NAME
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let wnd_class = WNDCLASSEXW {
+        style: WNDCLASS_STYLES(0),
+        lpfnWndProc: Some(wnd_proc),
+        hInstance: HINSTANCE::default(),
+        lpszClassName: PCWSTR(class_wide.as_ptr()),
+        ..Default::default()
+    };
+    RegisterClassExW(&wnd_class);
+
+    // 创建消息窗口（message-only，不可见）
+    let hwnd = CreateWindowExW(
+        Default::default(),
+        PCWSTR(class_wide.as_ptr()),
+        PCWSTR(class_wide.as_ptr()),
+        Default::default(),
+        0,
+        0,
+        0,
+        0,
+        HWND_MESSAGE,
+        HMENU::default(),
+        HINSTANCE::default(),
+        None,
+    )
+    .map_err(|e| VoiceNoteError::Hotkey(format!("CreateWindowExW 失败: {e}")))?;
+
+    // 注册全局快捷键
+    RegisterHotKey(
+        hwnd,
+        1,
+        windows::Win32::UI::Input::KeyboardAndMouse::HOT_KEY_MODIFIERS(mods | MOD_NOREPEAT),
+        vk,
+    )
+    .map_err(|e| VoiceNoteError::Hotkey(format!("RegisterHotKey 失败: {e}")))?;
+
+    // 消息循环：WM_HOTKEY → 通道
+    let mut msg = MSG::default();
+    loop {
+        let ret = GetMessageW(&mut msg, None, 0, 0);
+        if ret.0 <= 0 {
+            break;
         }
-        Ok(())
+        if msg.message == WM_HOTKEY && msg.wParam.0 == 1 {
+            let _ = tx.send(true);
+        }
+        let _ = TranslateMessage(&msg);
+        DispatchMessageW(&msg);
     }
+
+    let _ = UnregisterHotKey(hwnd, 1);
+    Ok(())
+}
+
+/// 窗口过程：全部交给默认处理（WM_HOTKEY 在消息循环里统一分发）
+unsafe extern "system" fn wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    DefWindowProcW(hwnd, msg, wparam, lparam)
 }
