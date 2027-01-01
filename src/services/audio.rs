@@ -106,10 +106,11 @@ impl Drop for AudioService {
 /// 麦克风采集（cpal）：多声道降混 + 重采样兜底
 fn run_mic_capture(tx: Sender<Vec<f32>>, stop_rx: Receiver<()>) -> Result<()> {
     let host = cpal::default_host();
-    let device = host
-        .default_input_device()
-        .ok_or_else(|| VoiceNoteError::Mic("未找到默认麦克风设备".into()))?;
-
+    let Some(device) = host.default_input_device() else {
+        crate::services::debuglog::log("mic: no default input device");
+        return Err(VoiceNoteError::Mic("未找到默认麦克风设备".into()));
+    };
+    tracing::info!("麦克风设备: {}", device.name().unwrap_or_default());
     let supported = device
         .default_input_config()
         .map_err(|e| VoiceNoteError::Mic(format!("无法获取输入设备配置: {e}")))?;
