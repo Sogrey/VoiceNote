@@ -34,17 +34,20 @@ jobs:
             ForEach-Object { $_.Matches[0].Groups[1].Value } | Select-Object -First 1)
           "version=$v" >> $env:GITHUB_OUTPUT
 
-      - name: Create & push tag
+      - name: Ensure tag exists (create via API if missing)
         env:
           TAG: v${{ steps.ver.outputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          if (git rev-parse -q --verify "refs/tags/$TAG" > $null) {
-            Write-Host "tag $TAG 已存在，跳过"
+          $sha = git rev-parse HEAD
+          gh api "repos/$env:GITHUB_REPOSITORY/git/refs/tags/$TAG" *> $null
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "tag $TAG 不存在，通过 API 创建"
+            gh api --method POST "repos/$env:GITHUB_REPOSITORY/git/refs" `
+              -f "ref=refs/tags/$TAG" -f "sha=$sha" *> $null
+            if ($LASTEXITCODE -ne 0) { throw "tag 创建失败" }
           } else {
-            git tag "$TAG"
-            git push origin "$TAG"
+            Write-Host "tag $TAG 已存在"
           }
 
       - name: Build release
@@ -63,8 +66,9 @@ jobs:
           - 详见仓库 README 与 docs/DESIGN.md
           "@
           $notes | Out-File -Encoding utf8 NOTES.md
-          gh release create "$TAG" --title "语笺 VoiceNote $TAG" --notes-file NOTES.md
+          gh release create "$TAG" --title "语笺 VoiceNote $TAG" --notes-file NOTES.md `
+            "target/${{ matrix.target }}/release/voicenote.exe"
           if ($LASTEXITCODE -ne 0) {
             gh release edit "$TAG" --notes-file NOTES.md
+            gh release upload "$TAG" "target/${{ matrix.target }}/release/voicenote.exe"
           }
-          gh release upload "$TAG" "target/${{ matrix.target }}/release/voicenote.exe"
