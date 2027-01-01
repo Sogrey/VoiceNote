@@ -1,11 +1,10 @@
-#![allow(dead_code)]
 //! 可插拔识别引擎（trait 抽象）
 //!
 //! 本地（tinyasr，不出网，默认）与云端（OpenAI 兼容，可选扩展）
 //! 平级实现，配置切换。详见 docs/DESIGN.md 4.4。
-//!
-//! 骨架阶段 trait 为同步签名；阶段三接入 tinyasr / reqwest 后
-//! 引入 async_trait crate 升级为 async。
+
+pub mod cloud;
+pub mod local;
 
 use crate::error::Result;
 

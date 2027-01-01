@@ -5,6 +5,7 @@ pub mod config;
 pub mod debuglog;
 pub mod hotkey;
 pub mod injector;
+pub mod model;
 pub mod session;
 pub mod stash;
 pub mod tray;

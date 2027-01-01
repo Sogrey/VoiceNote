@@ -1,19 +1,22 @@
-//! 会话控制器：快捷键状态机 + 采集 + VAD 编排
+//! 会话控制器：快捷键状态机 + 采集 + VAD + ASR 编排
 //!
-//! 链路：快捷键 → AudioService 采集 → VADService 检测 →
-//! （阶段三接 AsrEngine）→ 模式A 注入 / 模式B 暂存 → Idle
+//! 链路：快捷键 → AudioService 采集 → VAD 检测 →
+//! LocalSession（tinyasr 流式）→ partial 实时上屏 →
+//! finish 二遍精修 → 模式A 注入 / 模式B 暂存 → Idle
 //!
-//! 线程模型：采集泵在独立线程消费 PCM 帧（短锁分析 VAD）；
-//! UI 主线程每帧 tick() 检查静音超时 / 时长上限。
+//! 线程模型：采集泵线程消费 PCM（VAD + ASR 推理）；UI 主线程 tick()。
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 
+use crate::engines::local::LocalEngine;
+use crate::engines::{AsrEngine, AsrSession};
 use crate::services::audio::AudioService;
 use crate::services::config::Config;
 use crate::services::injector::{InjectorMode, InjectorService};
+use crate::services::model;
 use crate::services::stash::StashService;
 use crate::services::vad::{VadEvent, VadService};
 use crate::state::SessionState;
@@ -23,6 +26,8 @@ pub struct SessionController {
     inner: Arc<Mutex<ControllerInner>>,
     stash: Arc<StashService>,
     config: Arc<Mutex<Config>>,
+    /// 本地 ASR 引擎（模型懒加载）
+    engine: LocalEngine,
 }
 
 struct ControllerInner {
@@ -30,12 +35,16 @@ struct ControllerInner {
     started_at: Option<Instant>,
     /// 会话开始锁定的输出模式
     mode: InjectorMode,
-    /// 静音计时基准（会话开始 / 最近一次 SpeechEnd）
+    /// 静音计时基准
     last_voice_at: Option<Instant>,
     vad: VadService,
     audio: AudioService,
-    /// 实时文本（阶段三由 AsrEngine 增量更新；当前为提示占位）
+    /// ASR 会话（会话开始创建）
+    asr: Option<Box<dyn AsrSession>>,
+    /// 实时文本（浮窗展示）
     text: String,
+    /// 最终文本（finish 后）
+    final_text: String,
 }
 
 impl SessionController {
@@ -48,10 +57,13 @@ impl SessionController {
                 last_voice_at: None,
                 vad: VadService::new(),
                 audio: AudioService::new(),
+                asr: None,
                 text: String::new(),
+                final_text: String::new(),
             })),
             stash: Arc::new(StashService::new(&config)),
             config: Arc::new(Mutex::new(config)),
+            engine: LocalEngine::new(),
         }
     }
 
@@ -86,8 +98,16 @@ impl SessionController {
         }
     }
 
-    /// 开始会话；返回采集帧接收端（调用方释放锁后 spawn_pump）
     fn start(&self, inner: &mut ControllerInner) -> Option<crossbeam_channel::Receiver<Vec<f32>>> {
+        // 模型就绪检查：未就绪时后台触发下载，本次会话提示等待
+        if !model::is_ready() {
+            tracing::warn!("模型未就绪，触发后台下载");
+            self.trigger_model_download();
+            inner.text = "模型准备中（首次使用需下载约 38MB）".into();
+            inner.state = SessionState::Idle;
+            return None;
+        }
+
         let rx = match inner.audio.start() {
             Ok(rx) => rx,
             Err(e) => {
@@ -97,17 +117,49 @@ impl SessionController {
                 return None;
             }
         };
+
+        // ASR 会话（tinyasr 流式）
+        match self.engine.start("zh-CN") {
+            Ok(session) => inner.asr = Some(session),
+            Err(e) => {
+                tracing::error!("ASR 会话创建失败: {e}");
+                inner.text = format!("识别引擎不可用：{e}");
+                inner.state = SessionState::Idle;
+                return None;
+            }
+        }
+
         let mode = InjectorService::new().detect_mode();
         inner.mode = mode;
         inner.vad.reset();
         inner.state = SessionState::Listening { mode };
+        inner.started_at = Some(Instant::now());
         inner.last_voice_at = Some(Instant::now());
         inner.text = String::new();
+        inner.final_text = String::new();
         tracing::info!("会话开始，输出模式: {}", mode.label());
         Some(rx)
     }
 
-    /// 采集泵线程：消费 PCM → VAD → 更新状态
+    /// 后台线程下载模型（断点续传，已下载文件跳过）
+    fn trigger_model_download(&self) {
+        if model::is_ready() {
+            return;
+        }
+        std::thread::spawn(|| {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .expect("tokio runtime");
+            let _ = rt.block_on(async {
+                if let Err(e) = model::ensure_models().await {
+                    crate::services::debuglog::log(&format!("model download failed: {e}"));
+                }
+            });
+        });
+    }
+
+    /// 采集泵线程：消费 PCM → VAD + ASR → 更新状态
     fn spawn_pump(&self, rx: crossbeam_channel::Receiver<Vec<f32>>) {
         let inner = self.inner.clone();
         std::thread::spawn(move || {
@@ -117,22 +169,34 @@ impl SessionController {
                 let mut to_analyze = Vec::new();
                 std::mem::swap(&mut pending, &mut to_analyze);
                 let mut guard = inner.lock();
-                let events = guard.vad.analyze(&to_analyze);
-                for e in &events {
+                // VAD
+                let vad_events = guard.vad.analyze(&to_analyze);
+                for e in &vad_events {
                     match e {
                         VadEvent::SpeechStart => {
                             guard.last_voice_at = Some(Instant::now());
-                            guard.text = "聆听中…".into();
                         }
                         VadEvent::SpeechEnd => {
                             guard.last_voice_at = Some(Instant::now());
-                            guard.text = "（阶段三接入 tinyasr 后实时出字）".into();
                         }
-                        VadEvent::Silence { duration_ms } => {
-                            tracing::debug!("静音 {duration_ms}ms");
+                        _ => {}
+                    }
+                }
+                // ASR 流式识别（tinyasr 内部自带 VAD，可仅喂音频）
+                if let Some(asr) = guard.asr.as_mut() {
+                    for event in asr.accept_chunk(to_analyze.clone()) {
+                        use crate::engines::StreamEvent::*;
+                        match event {
+                            Partial { text } => {
+                                guard.text = text;
+                            }
+                            Segment { text } => {
+                                guard.text = text;
+                            }
                         }
                     }
                 }
+                drop(guard);
             }
             tracing::debug!("采集泵结束");
         });
@@ -141,20 +205,40 @@ impl SessionController {
     /// 会话结束（快捷键再按 / 静音超时 / 时长上限）
     fn finish(&self, inner: &mut ControllerInner) {
         inner.audio.stop();
-        let text = inner.text.clone();
         let mode = inner.mode;
+
+        // ASR 二遍精修
+        let recognition_text = if let Some(mut asr) = inner.asr.take() {
+            match asr.finish() {
+                Ok(text) => text,
+                Err(e) => {
+                    tracing::error!("识别收尾失败: {e}");
+                    String::new()
+                }
+            }
+        } else {
+            String::new()
+        };
+
         inner.state = SessionState::Idle;
         inner.started_at = None;
         inner.last_voice_at = None;
 
         if mode == InjectorMode::Stash {
-            if !text.is_empty() {
-                InjectorService::new().stash(&text, &self.stash);
+            if !recognition_text.is_empty() {
+                InjectorService::new().stash(&recognition_text, &self.stash);
             }
-            tracing::info!("会话结束，文本已暂存（{} 字）", text.chars().count());
+            tracing::info!(
+                "会话结束，文本已暂存（{} 字）",
+                recognition_text.chars().count()
+            );
         } else {
-            // 模式A：注入逻辑随阶段三文本输出接线
-            tracing::info!("会话结束，模式A 注入待阶段三接线");
+            // 模式A：实时注入（realtime_inject=true 时已实时写入；结束时补最终文本）
+            inner.final_text = recognition_text.clone();
+            tracing::info!(
+                "会话结束，模式A 最终文本（{} 字）",
+                recognition_text.chars().count()
+            );
         }
         inner.text = String::new();
     }
@@ -194,6 +278,11 @@ impl SessionController {
     /// 实时文本（浮窗展示）
     pub fn partial_text(&self) -> String {
         self.inner.lock().text.clone()
+    }
+
+    /// 最终文本（模式A 注入结果展示）
+    pub fn final_text(&self) -> String {
+        self.inner.lock().final_text.clone()
     }
 
     /// 暂存列表条目（UI 展示）

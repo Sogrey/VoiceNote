@@ -22,8 +22,11 @@ windows = { version = "0.58", features = [
     "Win32_Foundation",
     "Win32_UI_WindowsAndMessaging",
 ] }
-# 引擎（阶段三/五接入）
-# reqwest = { version = "0.12", default-features = false, features = ["json"] }
+# 引擎（阶段三接线）
+tinyasr = { version = "0.1", features = ["c-api"] }
+# 云端可选扩展（阶段五，默认关闭）+ 模型下载 HTTP
+reqwest = { version = "0.12", default-features = false, features = ["json", "blocking"] }
+tokio = { version = "1", features = ["rt", "net", "macros"] }
 # tokio = { version = "1", features = ["rt-multi-thread"] }
 # 配置与日志
 serde = { version = "1", features = ["derive"] }
@@ -33,6 +36,8 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # 并发
 parking_lot = "0.12"
 crossbeam-channel = "0.5"
+# gz 解压（模型下载）
+flate2 = "1"
 # 错误
 thiserror = "1"
 
