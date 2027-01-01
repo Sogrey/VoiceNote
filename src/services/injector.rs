@@ -5,7 +5,10 @@
 //! - 模式A（输入框聚焦）：实时注入（节流全选替换）+ 结束最终文本替换
 //! - 模式B（非输入组件）：实时文本暂存，结束后整条入暂存列表
 //!
-//! 剪贴板全程备份/恢复（arboard），模拟键鼠用 enigo。
+//! 剪贴板全程备份/恢复（arboard），模拟键鼠用 enigo（注入逻辑阶段三随
+//! 文本输出接线；本阶段先落地焦点检测与暂存）。
+
+use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, GetForegroundWindow};
 
 use crate::services::stash::StashService;
 
@@ -27,7 +30,23 @@ impl InjectorMode {
     }
 }
 
-/// 文本注入服务（骨架：Windows API 待阶段二实现）
+/// 已知的编辑类窗口（前台类名命中其一 → 判定为输入框聚焦）
+const EDIT_CLASSES: &[&str] = &[
+    "Edit",
+    "RICHEDIT50W",
+    "RICHEDIT20W",
+    "RICHEDIT10A",
+    "RICHEDIT60W",
+    "RichEdit20W",
+    "WindowsForms10.EDIT.app",
+    "Notepad",
+    "WordpadClass",
+    "Chrome_RenderWidgetHost",
+    "MozillaWindowClass",
+    "CabinetWClass",
+];
+
+/// 文本注入服务
 pub struct InjectorService;
 
 impl InjectorService {
@@ -37,18 +56,32 @@ impl InjectorService {
 
     /// 检测前台窗口焦点，决定输出模式
     ///
-    /// TODO 阶段二：
-    /// - GetForegroundWindow + GetClassName 判断编辑类
-    ///   （Edit / RichEdit / ComboBox / 浏览器渲染进程等）
-    /// - 无法判定时保守归为 Stash
+    /// Win32：GetForegroundWindow + GetClassNameW 判定编辑类。
+    /// 无法判定时保守归为 Stash。
     pub fn detect_mode(&self) -> InjectorMode {
-        // 骨架默认暂存，避免误注入
-        InjectorMode::Stash
+        unsafe {
+            let hwnd = GetForegroundWindow();
+            if hwnd.is_invalid() {
+                return InjectorMode::Stash;
+            }
+            let mut buf = [0u16; 256];
+            let n = GetClassNameW(hwnd, &mut buf);
+            if n <= 0 {
+                return InjectorMode::Stash;
+            }
+            let len = (n as usize).min(buf.len());
+            let class = String::from_utf16_lossy(&buf[..len]);
+            if EDIT_CLASSES.iter().any(|c| class.eq_ignore_ascii_case(c)) {
+                InjectorMode::Inject
+            } else {
+                InjectorMode::Stash
+            }
+        }
     }
 
     /// 模式A：实时写入（partial 节流全选替换）
     ///
-    /// TODO：arboard 备份剪贴板 → enigo Ctrl+A → 写入剪贴板 → Ctrl+V → 恢复
+    /// TODO 阶段三：arboard 备份剪贴板 → enigo Ctrl+A → 写入剪贴板 → Ctrl+V → 恢复
     pub fn inject_realtime(&self, _text: &str) {}
 
     /// 模式A：结束写入最终文本

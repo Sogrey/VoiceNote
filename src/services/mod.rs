@@ -4,6 +4,7 @@ pub mod audio;
 pub mod config;
 pub mod hotkey;
 pub mod injector;
+pub mod session;
 pub mod stash;
 pub mod tray;
 pub mod vad;

@@ -26,8 +26,8 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
 
-    // MVP：主窗口承载设置页；状态浮窗与暂存列表窗口在阶段二/三接入
-    //（egui viewport 多窗口：app.rs 中以 ViewportId 管理）。
+    // 主窗口承载设置页（启动隐藏到托盘）；状态浮窗与暂存列表
+    // 由 app.rs 以 egui viewport 管理。
     eframe::run_native(
         "语笺 VoiceNote",
         options,
