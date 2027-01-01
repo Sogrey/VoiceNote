@@ -75,7 +75,12 @@ impl AsrEngine for LocalEngine {
         // 与引擎同生命周期；引擎销毁前 Session 必然已销毁。
         let models_ref: &'static tinyasr::Models =
             unsafe { Arc::into_raw(models).as_ref().unwrap() };
-        let session = tinyasr::Session::new(models_ref, &[lang], tinyasr::Options::default());
+        let session = {
+            // 低 CPU 模式：中端设备省电（话轮结束头按较短窗口运行）
+            let mut opt = tinyasr::Options::default();
+            opt.low_cpu = true;
+            tinyasr::Session::new(models_ref, &[lang], opt)
+        };
 
         Ok(Box::new(LocalSession {
             session: Mutex::new(Some(session)),

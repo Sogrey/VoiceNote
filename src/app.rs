@@ -27,6 +27,8 @@ pub struct VoiceNoteApp {
     hotkey: HotkeyService,
     /// 快捷键事件通道（服务重注册时复用）
     hotkey_tx: crossbeam_channel::Sender<bool>,
+    /// 快捷键注册错误（UI 提示换键）
+    hotkey_error: Option<String>,
     /// 托盘
     tray: TrayService,
     /// 主窗口是否显示
@@ -52,9 +54,13 @@ impl VoiceNoteApp {
         // 快捷键事件通道
         let (hotkey_tx, hotkey_rx) = crossbeam_channel::unbounded::<bool>();
         let hotkey = HotkeyService::new(&config.global_hotkey).expect("快捷键服务初始化失败");
-        if let Err(e) = hotkey.register(hotkey_tx.clone()) {
-            tracing::error!("全局快捷键注册失败（可能被占用）: {e}");
-        }
+        let hotkey_error = match hotkey.register(hotkey_tx.clone()) {
+            Ok(()) => None,
+            Err(e) => {
+                tracing::error!("全局快捷键注册失败（可能被占用）: {e}");
+                Some(format!("快捷键注册失败（可能被其他程序占用）：{e}"))
+            }
+        };
 
         // 快捷键事件泵：热键线程 → 通道 → 控制器
         let controller_thread = controller.clone();
@@ -79,6 +85,7 @@ impl VoiceNoteApp {
             controller,
             hotkey,
             hotkey_tx,
+            hotkey_error,
             tray,
             // 启动即进入后台：首帧发送隐藏命令（创建时隐藏会导致视口命令失效）
             main_visible: false,
@@ -161,6 +168,7 @@ impl App for VoiceNoteApp {
                     &mut self.config,
                     &self.controller,
                     &mut save_requested,
+                    self.hotkey_error.as_deref(),
                 );
 
                 // 暂存列表（阶段三：复制/删除交互）
@@ -234,9 +242,13 @@ impl VoiceNoteApp {
     }
 
     /// 重新注册全局快捷键（配置保存后调用）
-    fn reregister_hotkey(&self, combo: &str) {
-        if let Err(e) = self.hotkey.reregister(combo, self.hotkey_tx.clone()) {
-            tracing::error!("快捷键重注册失败: {e}");
+    fn reregister_hotkey(&mut self, combo: &str) {
+        match self.hotkey.reregister(combo, self.hotkey_tx.clone()) {
+            Ok(()) => self.hotkey_error = None,
+            Err(e) => {
+                tracing::error!("快捷键重注册失败: {e}");
+                self.hotkey_error = Some(format!("快捷键注册失败（可能被其他程序占用）：{e}"));
+            }
         }
     }
 }

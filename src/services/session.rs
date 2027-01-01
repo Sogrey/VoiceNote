@@ -45,6 +45,8 @@ struct ControllerInner {
     text: String,
     /// 最终文本（finish 后）
     final_text: String,
+    /// EOU 高置信 → 请求自动收尾（话轮结束检测）
+    eou_finish: bool,
 }
 
 impl SessionController {
@@ -60,6 +62,7 @@ impl SessionController {
                 asr: None,
                 text: String::new(),
                 final_text: String::new(),
+                eou_finish: false,
             })),
             stash: Arc::new(StashService::new(&config)),
             config: Arc::new(Mutex::new(config)),
@@ -193,6 +196,13 @@ impl SessionController {
                             Segment { text } => {
                                 guard.text = text;
                             }
+                            // 话轮结束检测：EOU 高置信 → 自动收尾
+                            crate::engines::StreamEvent::Eou { p } => {
+                                if p >= 0.5 {
+                                    guard.eou_finish = true;
+                                    tracing::info!("EOU 话轮结束 p={p:.2}，请求自动收尾");
+                                }
+                            }
                         }
                     }
                 }
@@ -246,10 +256,16 @@ impl SessionController {
         inner.text = String::new();
     }
 
-    /// UI 每帧调用：静音超时 / 时长上限自动结束
+    /// UI 每帧调用：EOU 话轮结束 / 静音超时 / 时长上限自动结束
     pub fn tick(&self) {
         let mut inner = self.inner.lock();
         if !inner.state.is_active() {
+            return;
+        }
+        // EOU 高置信（模型判定说话人停顿）→ 立即收尾
+        if inner.eou_finish {
+            tracing::info!("EOU 触发自动收尾");
+            self.finish(&mut inner);
             return;
         }
         let silence_ms = self.config.lock().vad.silence_timeout_ms;

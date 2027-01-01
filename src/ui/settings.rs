@@ -13,7 +13,12 @@ pub fn render(
     config: &mut RwLock<Config>,
     _controller: &SessionController,
     save_requested: &mut bool,
+    hotkey_error: Option<&str>,
 ) {
+    if let Some(err) = hotkey_error {
+        ui.colored_label(egui::Color32::RED, err);
+        ui.add_space(4.0);
+    }
     ui.collapsing("识别引擎", |ui| {
         ui.label("本地（tinyasr，不出网）— 默认");
         ui.label("云端（OpenAI 兼容）— 可选扩展，默认关闭");

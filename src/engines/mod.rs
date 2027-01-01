@@ -15,6 +15,8 @@ pub enum StreamEvent {
     Partial { text: String },
     /// 语音段完成
     Segment { text: String },
+    /// 话轮结束检测（EOU 置信度 p）
+    Eou { p: f32 },
 }
 
 /// 识别会话：一次「按下快捷键 → 结束」的识别过程
