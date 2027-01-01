@@ -37,7 +37,9 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(|cc| {
             // egui 默认字体无中文字形：加载系统黑体修复乱码
+            let t0 = std::time::Instant::now();
             let _ = cc.egui_ctx.set_fonts(load_chinese_fonts());
+            crate::services::debuglog::log(&format!("fonts loaded in {:?}", t0.elapsed()));
             Ok(Box::new(app::VoiceNoteApp::new()))
         }),
     )

@@ -27,8 +27,8 @@ pub struct VoiceNoteApp {
     tray: TrayService,
     /// 主窗口是否显示
     main_visible: bool,
-    /// 主窗口隐藏指令是否已发送
-    main_hidden_sent: bool,
+    /// 主窗口是否曾隐藏（首帧可见计时用）
+    main_was_hidden: bool,
     /// 暂存列表是否显示（阶段三完善交互）
     stash_visible: bool,
     /// 退出标志
@@ -74,7 +74,7 @@ impl VoiceNoteApp {
             tray,
             // 启动即进入后台：主窗口创建时已隐藏，仅托盘图标
             main_visible: false,
-            main_hidden_sent: true,
+            main_was_hidden: true,
             stash_visible: false,
             quit: false,
             frames: 0,
@@ -108,14 +108,19 @@ impl App for VoiceNoteApp {
         // 不能用自造 id——否则命令发不到任何窗口。
         let main_id = ctx.viewport_id();
         if self.main_visible {
+            if self.main_was_hidden {
+                crate::services::debuglog::log("main window shown: first content frame");
+                self.main_was_hidden = false;
+            }
             ctx.send_viewport_cmd_to(main_id, egui::ViewportCommand::Visible(true));
-        } else if !self.main_hidden_sent {
+        } else {
+            // 隐藏（含 Esc）：同步隐藏命令
             ctx.send_viewport_cmd_to(main_id, egui::ViewportCommand::Visible(false));
-            self.main_hidden_sent = true;
         }
         // Esc 隐藏设置窗口（不退出应用）
         if self.main_visible && ctx.input(|i| i.key_down(egui::Key::Escape)) {
             self.main_visible = false;
+            self.main_was_hidden = true;
         }
 
         // 3) 主窗口（设置页）——可见时渲染
