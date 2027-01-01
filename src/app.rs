@@ -290,8 +290,8 @@ impl VoiceNoteApp {
     fn handle_menu(&mut self, action: MenuAction, ctx: &egui::Context) {
         crate::services::debuglog::log(&format!("menu action handled: {action:?}"));
         match action {
-            // 菜单开始：不受静音超时约束，仅手动结束（菜单「结束聆听」/快捷键）
-            MenuAction::StartListening => self.controller.on_menu_start(),
+            // 菜单「开始聆听/结束聆听」切换：聆听中点它即结束
+            MenuAction::StartListening => self.controller.on_menu_toggle(),
             MenuAction::ShowSettings => self.main_visible = true,
             MenuAction::ShowStash => self.stash_visible = true,
             // 退出：Win32 消息对隐藏窗口不可靠，直接终止进程

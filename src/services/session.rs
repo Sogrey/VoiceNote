@@ -96,14 +96,22 @@ impl SessionController {
         }
     }
 
-    /// 菜单「开始聆听」：开始会话但不受静音超时/时长上限约束（仅手动结束）
-    pub fn on_menu_start(&self) {
+    /// 菜单「开始聆听/结束聆听」切换：Idle→开始（不受自动结束约束）；
+    /// 聆听中→结束会话
+    pub fn on_menu_toggle(&self) {
         let mut inner = self.inner.lock();
-        if let SessionState::Idle = inner.state {
-            drop(inner);
-            if let Some(rx) = self.start(&mut self.inner.lock(), false) {
-                self.spawn_pump(rx);
+        match inner.state {
+            SessionState::Idle => {
+                drop(inner);
+                if let Some(rx) = self.start(&mut self.inner.lock(), false) {
+                    self.spawn_pump(rx);
+                }
             }
+            SessionState::Listening { .. } => {
+                crate::services::debuglog::log("menu: session finish (toggle)");
+                self.finish(&mut inner);
+            }
+            SessionState::Recognizing => {}
         }
     }
 
