@@ -39,15 +39,27 @@ jobs:
           TAG: v${{ steps.ver.outputs.version }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          $ErrorActionPreference = 'Stop'
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json' }
+          $repo = $env:GITHUB_REPOSITORY
           $sha = git rev-parse HEAD
-          gh api "repos/$env:GITHUB_REPOSITORY/git/refs/tags/$TAG" *> $null
-          if ($LASTEXITCODE -ne 0) {
-            Write-Host "tag $TAG 不存在，通过 API 创建"
-            gh api --method POST "repos/$env:GITHUB_REPOSITORY/git/refs" `
-              -f "ref=refs/tags/$TAG" -f "sha=$sha" *> $null
-            if ($LASTEXITCODE -ne 0) { throw "tag 创建失败" }
-          } else {
-            Write-Host "tag $TAG 已存在"
+          $tag = $env:TAG
+          try {
+            Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/git/refs/tags/$tag" -Headers $headers | Out-Null
+            Write-Host "tag $tag 已存在"
+          } catch {
+            Write-Host "tag $tag 不存在，通过 API 创建（sha=$sha）"
+            $body = @{ ref = "refs/tags/$tag"; sha = $sha } | ConvertTo-Json
+            try {
+              Invoke-RestMethod -Method Post -Uri "https://api.github.com/repos/$repo/git/refs" `
+                -Headers $headers -Body $body -ContentType 'application/json' | Out-Null
+              Write-Host "tag $tag 创建成功"
+            } catch {
+              $detail = $_.ErrorDetails.Message
+              if (-not $detail) { $detail = $_.Exception.Message }
+              Write-Error "tag 创建失败: $detail"
+              exit 1
+            }
           }
 
       - name: Build release
@@ -66,9 +78,9 @@ jobs:
           - 详见仓库 README 与 docs/DESIGN.md
           "@
           $notes | Out-File -Encoding utf8 NOTES.md
-          gh release create "$TAG" --title "语笺 VoiceNote $TAG" --notes-file NOTES.md `
+          gh release create "$env:TAG" --title "语笺 VoiceNote $env:TAG" --notes-file NOTES.md `
             "target/${{ matrix.target }}/release/voicenote.exe"
           if ($LASTEXITCODE -ne 0) {
-            gh release edit "$TAG" --notes-file NOTES.md
-            gh release upload "$TAG" "target/${{ matrix.target }}/release/voicenote.exe"
+            gh release edit "$env:TAG" --notes-file NOTES.md
+            gh release upload "$env:TAG" "target/${{ matrix.target }}/release/voicenote.exe"
           }
