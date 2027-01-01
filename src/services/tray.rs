@@ -15,6 +15,8 @@ pub struct TrayService {
     id_settings: MenuId,
     id_stash: MenuId,
     id_quit: MenuId,
+    /// 菜单聆听态（「开始聆听」↔「结束聆听」文案）
+    menu_listening: bool,
 }
 
 /// 生成托盘图标 RGBA（32x32，复古像素风：黑底橙框 + 白色话筒）
@@ -80,20 +82,35 @@ struct MenuIds {
 
 impl TrayService {
     pub fn new() -> Self {
-        let built = build_menu(false);
+        let built = build_menu(false, false);
         let icon = build_icon(built.menu);
         Self {
             id_listen: built.ids.listen,
             id_settings: built.ids.settings,
             id_stash: built.ids.stash,
             id_quit: built.ids.quit,
+            menu_listening: false,
             icon,
         }
     }
 
     /// 引擎模型就绪后刷新菜单文案（重建菜单并刷新 id）
     pub fn set_engine_ready(&mut self, ready: bool) {
-        let built = build_menu(ready);
+        let built = build_menu(ready, self.menu_listening);
+        self.id_listen = built.ids.listen;
+        self.id_settings = built.ids.settings;
+        self.id_stash = built.ids.stash;
+        self.id_quit = built.ids.quit;
+        let _ = self.icon.set_menu(Some(Box::new(built.menu)));
+    }
+
+    /// 聆听状态切换：菜单项「开始聆听」↔「结束聆听」（再点即结束会话）
+    pub fn set_listening_menu(&mut self, listening: bool) {
+        if self.menu_listening == listening {
+            return;
+        }
+        self.menu_listening = listening;
+        let built = build_menu(true, listening);
         self.id_listen = built.ids.listen;
         self.id_settings = built.ids.settings;
         self.id_stash = built.ids.stash;
@@ -148,10 +165,18 @@ impl TrayService {
     }
 }
 
-/// 构建菜单（ready：模型就绪文案）
-fn build_menu(ready: bool) -> BuiltMenu {
+/// 构建菜单（ready：模型就绪文案；listening：聆听中菜单项变「结束聆听」）
+fn build_menu(ready: bool, listening: bool) -> BuiltMenu {
     let menu = Menu::new();
-    let item_listen = MenuItem::new("开始聆听", true, None);
+    let item_listen = MenuItem::new(
+        if listening {
+            "结束聆听"
+        } else {
+            "开始聆听"
+        },
+        true,
+        None,
+    );
     let item_settings = MenuItem::new("设置", true, None);
     let item_stash = MenuItem::new("暂存列表", true, None);
     let item_engine = MenuItem::new(

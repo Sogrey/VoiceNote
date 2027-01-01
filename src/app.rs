@@ -39,6 +39,8 @@ pub struct VoiceNoteApp {
     engine_ready: bool,
     /// 状态浮窗当前是否显示（隐藏命令仅切换帧发送）
     overlay_active: bool,
+    /// 托盘菜单聆听态（「开始聆听」↔「结束聆听」）
+    tray_listening: bool,
     /// 快捷键录制中（设置页按下按键捕获）
     hotkey_capturing: bool,
     /// 错误文本展示截止（会话失败时浮窗显示 6 秒）
@@ -103,6 +105,7 @@ impl VoiceNoteApp {
             main_win_state: None,
             engine_ready: false,
             overlay_active: false,
+            tray_listening: false,
             hotkey_capturing: false,
             error_until: None,
             stash_visible: false,
@@ -130,6 +133,11 @@ impl App for VoiceNoteApp {
         let active = self.controller.state().is_active();
         self.tray
             .set_listening(active, ctx.input(|i| i.time) as f32);
+        // 菜单项「开始聆听」↔「结束聆听」随会话状态切换（再点即结束）
+        if self.tray_listening != active {
+            self.tray_listening = active;
+            self.tray.set_listening_menu(active);
+        }
 
         // 1b) 引擎模型就绪状态 → 刷新托盘菜单文案（仅变化帧）
         let ready = crate::services::model::is_ready();
