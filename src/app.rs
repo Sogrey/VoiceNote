@@ -292,6 +292,8 @@ impl App for VoiceNoteApp {
                     .with_title(crate::services::win32::OVERLAY_TITLE),
                 |o_ctx, _class| {
                     CentralPanel::default().show(o_ctx, |ui| {
+                        let mut on_minimize = false;
+                        let mut on_close = false;
                         overlay::render(
                             o_ctx,
                             ui,
@@ -299,7 +301,13 @@ impl App for VoiceNoteApp {
                             &text,
                             self.controller.audio_level(),
                             self.controller.elapsed_secs(),
+                            &mut on_minimize,
+                            &mut on_close,
                         );
+                        // 关闭按钮 → 结束会话（等同再按快捷键）
+                        if on_close {
+                            self.controller.on_menu_toggle();
+                        }
                     });
                 },
             );
