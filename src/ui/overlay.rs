@@ -65,17 +65,19 @@ pub fn render(
         SMOOTH_LEVEL.store(next, Ordering::Relaxed);
 
         ui.add_space(8.0);
-        ui.allocate_space(egui::vec2(ui.available_width(), 36.0));
+        ui.allocate_space(egui::vec2(ui.available_width(), 44.0));
         let rect = ui.available_rect_before_wrap();
         let n = 28usize;
         let slot = rect.width() / n as f32;
         let bar_w = (slot * 0.55).max(2.0);
         let mid = rect.center().y;
-        let scaled = next as f32 / 32767.0;
+        // 非线性增益：RMS 电平做 0.35 次幂——普通语音电平很小（~1000/32767），
+        // 线性绘制几乎不动；幂律后起伏明显
+        let scaled = (next as f32 / 32767.0).powf(0.35);
         for i in 0..n {
             // 每根柱以中心为轴上下对称；高度随电平 + 微差起伏
             let sample = scaled * (0.55 + 0.45 * ((i as f32) * 0.55).sin());
-            let h = 3.0 + 30.0 * sample.clamp(0.0, 1.0);
+            let h = 4.0 + 38.0 * sample.clamp(0.0, 1.0);
             let x = rect.left() + i as f32 * slot + (slot - bar_w) / 2.0;
             let bar_rect = egui::Rect::from_min_size(pos2(x, mid - h / 2.0), egui::vec2(bar_w, h));
             ui.painter()

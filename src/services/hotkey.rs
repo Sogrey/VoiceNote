@@ -191,13 +191,21 @@ unsafe fn run_hotkey_thread(
             crate::services::debuglog::log("hotkey event: WM_HOTKEY received");
             let _ = tx.send(true);
             // hold 模式：轮询按键抬起 → release 事件（RegisterHotKey 自身不发 release）
+            // 防抖：连续 3 帧（30ms）读到松开才触发——GetAsyncKeyState 单帧抖动
+            // 会导致会话提前结束（「监听中自己中断」的元凶）
             if hold_mode {
+                let mut low_frames = 0u32;
                 loop {
                     std::thread::sleep(std::time::Duration::from_millis(10));
                     let state =
                         windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(vk as i32);
                     if (state as i32) & 0x8000 == 0 {
-                        break;
+                        low_frames += 1;
+                        if low_frames >= 3 {
+                            break;
+                        }
+                    } else {
+                        low_frames = 0;
                     }
                 }
                 let _ = tx.send(false);
