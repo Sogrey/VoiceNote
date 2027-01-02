@@ -72,14 +72,14 @@ pub fn render(
         let mid = rect.center().y;
         let scaled = next as f32 / 32767.0;
         for i in 0..n {
-            // 相邻条微差，制造频谱起伏感
+            // 相邻条微差，制造频谱起伏感；竖条（矩形填充）
             let sample = scaled * (0.65 + 0.35 * ((i as f32) * 0.8).sin());
-            let h = 3.0 + 22.0 * sample.clamp(0.0, 1.0);
+            let h = 4.0 + 22.0 * sample.clamp(0.0, 1.0);
             let x = rect.left() + i as f32 * bar_w;
-            ui.painter().line_segment(
-                [pos2(x, mid - h / 2.0), pos2(x + bar_w - 1.0, mid + h / 2.0)],
-                egui::Stroke::new(2.0_f32, Color32::from_rgb(255, 140, 0)),
-            );
+            let bar_rect =
+                egui::Rect::from_min_size(pos2(x, mid - h / 2.0), egui::vec2(bar_w - 1.0, h));
+            ui.painter()
+                .rect_filled(bar_rect, 1.0, Color32::from_rgb(255, 140, 0));
         }
 
         ui.add_space(6.0);

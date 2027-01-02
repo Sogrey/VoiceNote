@@ -129,16 +129,23 @@ impl TrayService {
         let _ = self.icon.set_icon(Some(icon));
     }
 
-    /// 每帧轮询：左键单击显示主窗口
+    /// 每帧轮询：左键单击/双击 → 显示主窗口（设置）
     pub fn poll_icon_events(&self, on_show_main: &mut bool) {
         while let Ok(event) = TrayIconEvent::receiver().try_recv() {
-            if let TrayIconEvent::Click {
-                button: tray_icon::MouseButton::Left,
-                button_state: tray_icon::MouseButtonState::Up,
-                ..
-            } = event
-            {
-                *on_show_main = true;
+            crate::services::debuglog::log(&format!("icon event: {event:?}"));
+            match event {
+                TrayIconEvent::Click {
+                    button: tray_icon::MouseButton::Left,
+                    button_state: tray_icon::MouseButtonState::Up,
+                    ..
+                }
+                | TrayIconEvent::DoubleClick {
+                    button: tray_icon::MouseButton::Left,
+                    ..
+                } => {
+                    *on_show_main = true;
+                }
+                _ => {}
             }
         }
     }
