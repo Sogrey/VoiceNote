@@ -121,6 +121,33 @@ pub fn set_window_visible(title: &str, visible: bool) -> bool {
     }
 }
 
+/// 浮窗移到屏幕右下角（主显示器工作区）
+pub fn move_window_bottom_right(title: &str) -> bool {
+    unsafe {
+        let Some(hwnd) = find_window_by_title(title) else {
+            return false;
+        };
+        let w = windows::Win32::UI::WindowsAndMessaging::GetSystemMetrics(
+            windows::Win32::UI::WindowsAndMessaging::SYSTEM_METRICS_INDEX(0),
+        );
+        let h = windows::Win32::UI::WindowsAndMessaging::GetSystemMetrics(
+            windows::Win32::UI::WindowsAndMessaging::SYSTEM_METRICS_INDEX(1),
+        );
+        let x = (w - 360).max(0);
+        let y = (h - 200).max(0);
+        let _ = SetWindowPos(
+            hwnd,
+            HWND_TOP,
+            x,
+            y,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        );
+        true
+    }
+}
+
 /// 向主窗口发送 WM_CLOSE（保留备用；退出现走 process::exit）
 #[allow(dead_code)]
 pub fn close_main_window() -> bool {

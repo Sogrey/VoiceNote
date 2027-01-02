@@ -80,19 +80,63 @@ impl SessionController {
 
     /// toggle 模式快捷键按下 / hold 模式开始
     pub fn on_hotkey_pressed(&self) {
-        let mut inner = self.inner.lock();
-        let rx = match inner.state {
-            SessionState::Idle => self.start(&mut inner, true),
-            SessionState::Listening { .. } => {
-                self.finish(&mut inner);
-                None
+        let rx = {
+            let mut inner = self.inner.lock();
+            match inner.state {
+                SessionState::Idle => self.start(&mut inner, true),
+                SessionState::Listening { .. } => {
+                    drop(inner);
+                    // 结束：异步收尾（ASR 二遍精修不阻塞 UI 线程）
+                    self.finish_async();
+                    None
+                }
+                SessionState::Recognizing => None,
             }
-            SessionState::Recognizing => None,
         };
-        // 释放锁后再起采集泵（泵线程需要抢同一把锁）
-        drop(inner);
         if let Some(rx) = rx {
             self.spawn_pump(rx);
+        }
+    }
+
+    /// 异步结束会话：UI 线程立即返回；ASR 二遍精修 + 输出在后台线程完成
+    ///（同步 finish 会阻塞 UI 数秒，波形窗「卡住」的根因）
+    pub fn finish_async(&self) {
+        let (asr, mode, stash) = {
+            let mut inner = self.inner.lock();
+            if !inner.state.is_active() {
+                return;
+            }
+            inner.audio.stop();
+            inner.state = SessionState::Idle;
+            inner.started_at = None;
+            inner.last_voice_at = None;
+            inner.text = String::new();
+            let mode = inner.mode;
+            (inner.asr.take(), mode, self.stash.clone())
+        };
+
+        crate::services::debuglog::log("session finish: async (background refinement)");
+        if let Some(mut asr) = asr {
+            std::thread::spawn(move || {
+                let recognition_text = match asr.finish() {
+                    Ok(text) => text,
+                    Err(e) => {
+                        tracing::error!("识别收尾失败: {e}");
+                        String::new()
+                    }
+                };
+                if mode == InjectorMode::Stash {
+                    if !recognition_text.is_empty() {
+                        InjectorService::new().stash(&recognition_text, &stash);
+                        // 未检测到输入框：暂存同时写剪贴板，可直接 Ctrl+V
+                        if let Ok(mut cb) = arboard::Clipboard::new() {
+                            let _ = cb.set_text(&recognition_text);
+                        }
+                    }
+                } else if !recognition_text.is_empty() {
+                    InjectorService::new().inject_final(&recognition_text);
+                }
+            });
         }
     }
 
@@ -109,7 +153,8 @@ impl SessionController {
             }
             SessionState::Listening { .. } => {
                 crate::services::debuglog::log("menu: session finish (toggle)");
-                self.finish(&mut inner);
+                drop(inner);
+                self.finish_async();
             }
             SessionState::Recognizing => {}
         }
@@ -117,9 +162,12 @@ impl SessionController {
 
     /// hold 模式快捷键松开
     pub fn on_hotkey_released(&self) {
-        let mut inner = self.inner.lock();
-        if matches!(inner.state, SessionState::Listening { .. }) {
-            self.finish(&mut inner);
+        let active = {
+            let inner = self.inner.lock();
+            matches!(inner.state, SessionState::Listening { .. })
+        };
+        if active {
+            self.finish_async();
         }
     }
 
@@ -295,40 +343,42 @@ impl SessionController {
         inner.text = String::new();
     }
 
-    /// UI 每帧调用：EOU 话轮结束 / 静音超时 / 时长上限自动结束
+    /// UI 每帧调用：静音超时 / 时长上限自动结束（异步收尾，不阻塞 UI）
     pub fn tick(&self) {
-        let mut inner = self.inner.lock();
-        if !inner.state.is_active() {
-            return;
-        }
-        // 菜单开始的会话：不受静音超时/时长上限约束（仅手动结束）
-        if !inner.auto_end {
-            return;
-        }
-        // EOU 高置信（模型判定说话人停顿）→ 立即收尾
-        if inner.eou_finish {
-            tracing::info!("EOU 触发自动收尾");
-            self.finish(&mut inner);
-            return;
-        }
-        let silence_ms = self.config.lock().vad.silence_timeout_ms;
-        let max_ms = self.config.lock().vad.max_duration_ms;
-        let now = Instant::now();
-
-        if let Some(started) = inner.started_at {
-            if now.duration_since(started) >= Duration::from_millis(max_ms) {
-                tracing::info!("达到单次时长上限，自动结束");
-                self.finish(&mut inner);
-                return;
+        let should_end = {
+            let mut inner = self.inner.lock();
+            if !inner.state.is_active() {
+                false
+            } else if !inner.auto_end {
+                // 菜单开始的会话：不受静音超时/时长上限约束（仅手动结束）
+                false
+            } else {
+                let silence_ms = self.config.lock().vad.silence_timeout_ms;
+                let max_ms = self.config.lock().vad.max_duration_ms;
+                let now = Instant::now();
+                if let Some(started) = inner.started_at {
+                    if now.duration_since(started) >= Duration::from_millis(max_ms) {
+                        tracing::info!("达到单次时长上限，自动结束");
+                        true
+                    } else if let Some(last) = inner.last_voice_at {
+                        if !inner.vad.is_speaking()
+                            && now.duration_since(last) >= Duration::from_millis(silence_ms)
+                        {
+                            tracing::info!("静音超时，自动结束");
+                            true
+                        } else {
+                            false
+                        }
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                }
             }
-        }
-        if let Some(last) = inner.last_voice_at {
-            if !inner.vad.is_speaking()
-                && now.duration_since(last) >= Duration::from_millis(silence_ms)
-            {
-                tracing::info!("静音超时，自动结束");
-                self.finish(&mut inner);
-            }
+        };
+        if should_end {
+            self.finish_async();
         }
     }
 

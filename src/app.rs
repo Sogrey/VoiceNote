@@ -248,6 +248,8 @@ impl App for VoiceNoteApp {
         let show_overlay = active || self.error_until.is_some();
         if show_overlay && !self.overlay_active {
             self.overlay_active = true;
+            // 浮窗定位到屏幕右下角
+            crate::services::win32::move_window_bottom_right(crate::services::win32::OVERLAY_TITLE);
         }
         let overlay_id = ViewportId::from_hash_of("overlay");
         if show_overlay {
