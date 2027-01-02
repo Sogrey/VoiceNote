@@ -267,13 +267,13 @@ impl App for VoiceNoteApp {
             let _ = ctx.show_viewport_immediate(
                 overlay_id,
                 ViewportBuilder::default()
-                    .with_inner_size([340.0, 150.0])
+                    .with_inner_size([340.0, 200.0])
                     .with_decorations(false)
                     .with_always_on_top()
-                    // 创建即定位屏幕右下角（不再每帧 SetWindowPos——会干扰 egui 视口渲染）
+                    // 创建即定位屏幕右下角、抬到任务栏之上（任务栏约 48px）
                     .with_position([
                         (crate::services::win32::screen_size().0 - 350) as f32,
-                        (crate::services::win32::screen_size().1 - 160) as f32,
+                        (crate::services::win32::screen_size().1 - 248) as f32,
                     ])
                     .with_title(crate::services::win32::OVERLAY_TITLE),
                 |o_ctx, _class| {
