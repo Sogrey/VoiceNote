@@ -1,7 +1,7 @@
 //! 状态浮窗：聆听态 / 真实音频波形 / 实时文本
 //!
-//! 布局：波形柱（细、中线对称、左右缩进居中）→ 半透明遮罩 →
-//! 文本区（向上滚动，最新一行永远在底部）。窗口位于任务栏之上。
+//! 垂直堆叠布局：标题 → 波形区（全宽细柱、中线对称）→ 文本区
+//!（全宽、半透明遮罩垫底、向上滚动最新在底）。窗口位于任务栏之上。
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -65,12 +65,12 @@ pub fn render(
         };
         SMOOTH_LEVEL.store(next, Ordering::Relaxed);
 
-        // 波形区：细柱、中线对称、左右缩进居中（带描边框）
-        ui.allocate_space(egui::vec2(ui.available_width(), 34.0));
+        // 波形区：全宽、细柱、中线对称、左右缩进居中（垂直堆叠上层）
         let base = ui.available_rect_before_wrap();
+        ui.allocate_space(egui::vec2(base.width(), 34.0));
         let waveform_rect = egui::Rect::from_min_size(
-            base.min + egui::vec2(12.0, 0.0),
-            egui::vec2(base.width() - 24.0, 30.0),
+            base.min + egui::vec2(10.0, 0.0),
+            egui::vec2(base.width() - 20.0, 30.0),
         );
         ui.painter().rect_stroke(
             waveform_rect,
@@ -92,10 +92,10 @@ pub fn render(
                 .rect_filled(bar_rect, 0.0, Color32::from_rgb(255, 140, 0));
         }
 
-        // 文本区：半透明遮垫（文字在波形之上、叠加不乱）
+        // 文本区（波形下方）：半透明遮罩垫底 + 向上滚动（最新在底）
         let text_area = egui::Rect::from_min_size(
-            base.min + egui::vec2(8.0, 0.0),
-            egui::vec2(base.width() - 16.0, base.height() - 4.0),
+            ui.available_rect_before_wrap().min + egui::vec2(6.0, 0.0),
+            egui::vec2(ui.available_width() - 12.0, ui.available_height() - 2.0),
         );
         ui.painter().rect_filled(
             text_area,
@@ -103,7 +103,6 @@ pub fn render(
             Color32::from_rgba_unmultiplied(16, 16, 20, 175),
         );
 
-        // 文本：向上滚动，最新一行永远在底部（TextEdit 光标在末尾自动滚到底）
         let mut buf = text.to_string();
         egui::TextEdit::multiline(&mut buf)
             .interactive(false)
