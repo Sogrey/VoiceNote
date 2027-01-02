@@ -33,14 +33,16 @@ struct AppState {
 }
 
 fn main() -> tauri::Result<()> {
-    // 单实例锁：端口 7878 已占用说明已有实例，直接退出
-    //（旧 egui 版实例窗口屏外隐藏不可见，必须靠端口锁防双开）
-    if std::net::TcpListener::bind("127.0.0.1:7878").is_err() {
-        eprintln!("已有实例运行，退出");
-        std::process::exit(0);
-    }
-    // DPI 感知：GetSystemMetrics 与 Tauri 窗口坐标一致（浮窗定位）
-    services::win32::set_dpi_aware();
+    // 单实例锁：端口 7878 持有到进程结束（static 持有 Listener，防止 drop 释放端口）
+    static _INSTANCE_LOCK: std::sync::OnceLock<std::net::TcpListener> = std::sync::OnceLock::new();
+    let _lock =
+        _INSTANCE_LOCK.get_or_init(|| match std::net::TcpListener::bind("127.0.0.1:7878") {
+            Ok(l) => l,
+            Err(_) => {
+                eprintln!("已有实例运行，退出");
+                std::process::exit(0);
+            }
+        });
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
