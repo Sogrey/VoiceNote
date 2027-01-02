@@ -41,6 +41,8 @@ pub struct VoiceNoteApp {
     overlay_active: bool,
     /// 托盘菜单聆听态（「开始聆听」↔「结束聆听」）
     tray_listening: bool,
+    /// 上次菜单动作时间（防抖）
+    last_menu_action: Option<std::time::Instant>,
     /// 快捷键录制中（设置页按下按键捕获）
     hotkey_capturing: bool,
     /// 错误文本展示截止（会话失败时浮窗显示 6 秒）
@@ -108,6 +110,7 @@ impl VoiceNoteApp {
             engine_ready: false,
             overlay_active: false,
             tray_listening: false,
+            last_menu_action: None,
             hotkey_capturing: false,
             error_until: None,
             stash_visible: false,
@@ -155,7 +158,18 @@ impl App for VoiceNoteApp {
 
         // 2) 托盘事件轮询
         self.tray.poll_icon_events(&mut self.main_visible);
+        // 菜单事件防抖：muda 通道对同一次点击会重复投递 2-3 次，
+        // 500ms 内的重复事件直接忽略（否则「开始聆听」会被立刻 toggle 关闭）
+        let now = std::time::Instant::now();
         for action in self.tray.poll_menu_events() {
+            if self
+                .last_menu_action
+                .map(|t| now.duration_since(t) < std::time::Duration::from_millis(500))
+                .unwrap_or(false)
+            {
+                continue;
+            }
+            self.last_menu_action = Some(now);
             self.handle_menu(action, ctx);
         }
 
