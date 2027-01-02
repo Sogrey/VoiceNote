@@ -8,8 +8,9 @@
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{BOOL, HWND, LPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetWindowTextW, GetWindowThreadProcessId, SendMessageW, SetWindowPos, ShowWindow,
-    HWND_BOTTOM, HWND_TOP, SWP_NOACTIVATE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, WM_CLOSE,
+    EnumWindows, GetWindowTextW, GetWindowThreadProcessId, SendMessageW, SetForegroundWindow,
+    SetWindowPos, ShowWindow, HWND_BOTTOM, HWND_TOP, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOSIZE,
+    SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, WM_CLOSE,
 };
 
 /// 主窗口标题（与 ViewportBuilder::with_title 一致；备用匹配）
@@ -95,15 +96,17 @@ pub fn move_window_onscreen() -> bool {
             return false;
         };
         let _ = ShowWindow(hwnd, SW_SHOW);
+        // 置顶 + 激活：确保不被其他窗口压住（设置窗消失十几版的元凶）
         let _ = SetWindowPos(
             hwnd,
-            HWND_TOP,
+            HWND_TOPMOST,
             100,
             100,
             0,
             0,
-            SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+            SWP_NOSIZE | SWP_SHOWWINDOW,
         );
+        let _ = SetForegroundWindow(hwnd);
         true
     }
 }

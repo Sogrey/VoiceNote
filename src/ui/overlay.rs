@@ -1,7 +1,7 @@
 //! 状态浮窗：聆听态
 //!
-//! 布局：波形做整窗背景板（全宽细柱、中线对称）→ 文字毛玻璃浮层
-//!（半透明面板垫底，向上滚动最新在底）。窗口位于任务栏之上。
+//! 布局（垂直分区）：标题 → 波形区（峰值归一化柱、铺满区域）→
+//! 毛玻璃文字面板（半透明垫底 + 内边距，向上滚动最新在底）。
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -9,8 +9,9 @@ use egui::{pos2, Color32};
 
 use crate::state::SessionState;
 
-/// 平滑后的显示电平（0..=32767）
+/// 平滑电平与峰值（0..=32767）——峰值归一化让柱铺满区域
 static SMOOTH_LEVEL: AtomicU32 = AtomicU32::new(0);
+static PEAK_LEVEL: AtomicU32 = AtomicU32::new(1);
 
 /// 浮窗内容渲染
 pub fn render(
@@ -34,41 +35,6 @@ pub fn render(
         ui.painter().rect_filled(rect, 0.0, tint);
     }
 
-    // 波形背景板：整窗铺满细柱（毛玻璃之下的背景层）
-    let base = ui.max_rect();
-    let prev = SMOOTH_LEVEL.load(Ordering::Relaxed);
-    let next = if level >= prev {
-        level
-    } else {
-        (prev as f32 * 0.80 + level as f32 * 0.20) as u32
-    };
-    if active {
-        SMOOTH_LEVEL.store(next, Ordering::Relaxed);
-    } else {
-        SMOOTH_LEVEL.store(0, Ordering::Relaxed);
-    }
-
-    if active {
-        // 波形：整窗背景板——30 根细柱铺满全宽、中线对称
-        let n = 30usize;
-        let slot = base.width() / n as f32;
-        let bar_w = (slot * 0.38).max(1.5);
-        let mid = base.center().y;
-        let scaled = (next as f32 / 32767.0).powf(0.35);
-        for i in 0..n {
-            let sample = scaled * (0.55 + 0.45 * ((i as f32) * 0.55).sin());
-            let h = 6.0 + (base.height() * 0.55) * sample.clamp(0.0, 1.0);
-            let x = base.left() + i as f32 * slot + (slot - bar_w) / 2.0;
-            let bar_rect = egui::Rect::from_min_size(pos2(x, mid - h / 2.0), egui::vec2(bar_w, h));
-            ui.painter().rect_filled(
-                bar_rect,
-                1.0,
-                Color32::from_rgba_unmultiplied(255, 140, 0, 70),
-            );
-        }
-    }
-
-    // 标题
     ui.add_space(4.0);
     ui.label(
         egui::RichText::new("语笺")
@@ -91,27 +57,74 @@ pub fn render(
     );
 
     if active {
-        // 毛玻璃浮层：半透明面板（垫在波形之上）+ 边框高光模拟玻璃质感
-        let panel = egui::Rect::from_min_size(
-            base.min + egui::vec2(8.0, 46.0),
-            egui::vec2(base.width() - 16.0, base.height() - 54.0),
+        // 电平平滑 + 峰值跟踪（缓慢衰减）——峰值归一化
+        let prev = SMOOTH_LEVEL.load(Ordering::Relaxed);
+        let next = if level >= prev {
+            level
+        } else {
+            (prev as f32 * 0.80 + level as f32 * 0.20) as u32
+        };
+        let peak = PEAK_LEVEL.load(Ordering::Relaxed);
+        let new_peak = next.max((peak as f32 * 0.99) as u32).max(1);
+        SMOOTH_LEVEL.store(next, Ordering::Relaxed);
+        PEAK_LEVEL.store(new_peak, Ordering::Relaxed);
+
+        // 波形区：独立分区（allocate_space 预留，柱铺满该区域）
+        let base = ui.available_rect_before_wrap();
+        ui.allocate_space(egui::vec2(base.width(), 88.0));
+        let waveform_rect = egui::Rect::from_min_size(
+            base.min + egui::vec2(8.0, 0.0),
+            egui::vec2(base.width() - 16.0, 80.0),
         );
-        // 半透明深色填充
-        ui.painter()
-            .rect_filled(panel, 3.0, Color32::from_rgba_unmultiplied(12, 12, 16, 165));
-        // 玻璃高光边框（上浅下深渐变感：内外双层描边）
         ui.painter().rect_stroke(
-            panel,
+            waveform_rect,
             0.0,
-            egui::Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 40)),
+            egui::Stroke::new(1.0, Color32::from_rgb(70, 70, 76)),
+        );
+        let n = 32usize;
+        let slot = waveform_rect.width() / n as f32;
+        let bar_w = (slot * 0.42).max(1.5);
+        let mid = waveform_rect.center().y;
+        // 峰值归一化 + 幂律：小电平也能铺满区域
+        let scaled = ((next as f32 / new_peak as f32).clamp(0.0, 1.0)).powf(0.5);
+        for i in 0..n {
+            let sample = scaled * (0.6 + 0.4 * ((i as f32) * 0.5).sin());
+            let h = 4.0 + 72.0 * sample.clamp(0.0, 1.0);
+            let x = waveform_rect.left() + i as f32 * slot + (slot - bar_w) / 2.0;
+            let bar_rect = egui::Rect::from_min_size(pos2(x, mid - h / 2.0), egui::vec2(bar_w, h));
+            ui.painter().rect_filled(
+                bar_rect,
+                1.0,
+                Color32::from_rgba_unmultiplied(255, 150, 30, 200),
+            );
+        }
+
+        // 毛玻璃文字面板：剩余区域（半透明垫底 + 高光边框 + 内边距）
+        let text_area = egui::Rect::from_min_size(
+            ui.available_rect_before_wrap().min + egui::vec2(6.0, 0.0),
+            egui::vec2(ui.available_width() - 12.0, ui.available_height() - 4.0),
+        );
+        ui.painter().rect_filled(
+            text_area,
+            4.0,
+            Color32::from_rgba_unmultiplied(12, 12, 16, 172),
+        );
+        ui.painter().rect_stroke(
+            text_area,
+            0.0,
+            egui::Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 255, 255, 45)),
         );
 
-        // 文本：向上滚动，最新一行永远在底部
         let mut buf = text.to_string();
         egui::TextEdit::multiline(&mut buf)
             .interactive(false)
             .id_salt("overlay_text")
             .font(egui::TextStyle::Monospace)
             .show(ui);
+
+        ui.add_space(2.0);
+    } else {
+        SMOOTH_LEVEL.store(0, Ordering::Relaxed);
+        PEAK_LEVEL.store(1, Ordering::Relaxed);
     }
 }

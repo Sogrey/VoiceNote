@@ -259,18 +259,20 @@ impl SessionController {
             let mode = inner.mode;
             (inner.asr.take(), mode, self.stash.clone(), current_text)
         };
-        if !current_text.is_empty() {
-            if let Ok(mut cb) = arboard::Clipboard::new() {
-                let _ = cb.set_text(&current_text);
-            }
-            crate::services::debuglog::log(&format!(
-                "finish: immediate clipboard write ({} chars)",
-                current_text.chars().count()
-            ));
-        }
         crate::services::debuglog::log("session finish: async (background refinement)");
         if let Some(mut asr) = asr {
             std::thread::spawn(move || {
+                // 结束瞬间立即可粘贴：当前已转写文本马上写剪贴板
+                //（在后台线程——UI 线程碰剪贴板会被 OpenClipboard 占用而卡死）
+                if !current_text.is_empty() {
+                    if let Ok(mut cb) = arboard::Clipboard::new() {
+                        let _ = cb.set_text(&current_text);
+                    }
+                    crate::services::debuglog::log(&format!(
+                        "finish: immediate clipboard write ({} chars)",
+                        current_text.chars().count()
+                    ));
+                }
                 let recognition_text = match asr.finish() {
                     Ok(text) => text,
                     Err(e) => {
