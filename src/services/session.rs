@@ -1,8 +1,8 @@
 //! 会话控制器：快捷键状态机 + 采集 + VAD + ASR 编排
 //!
-//! 线程模型：采集泵线程消费 PCM（VAD + ASR 推理 + 电平）；
-//! UI 主线程 tick()；菜单「开始聆听」经通道交后台启动线程
-//!（模型加载不卡 UI——修复菜单启动冻结数秒的元凶）。
+//! 锁纪律（关键）：inner 互斥锁每处只拿一次、作用域最短——
+//! 旧版 on_hotkey_pressed 持锁后再调 start_inner 重入同一把锁
+//!（parking_lot 不可重入）→ 死锁冻结全应用。
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
@@ -66,22 +66,30 @@ impl SessionController {
         let config = Arc::new(Mutex::new(config));
 
         // 后台启动线程：菜单「开始聆听」→ 异步启动（模型加载不卡 UI）
-        let thread_inner = inner.clone();
-        let thread_engine = engine.clone();
-        let thread_config = config.clone();
-        let thread_level = audio_level.clone();
-        std::thread::Builder::new()
-            .name("voicenote-starter".into())
-            .spawn(move || {
-                while let Ok(()) = starter_rx.recv() {
-                    let rx =
-                        Self::start_inner(&thread_inner, &thread_engine, &thread_config, false);
-                    if let Some(rx) = rx {
-                        Self::spawn_pump(&thread_inner, &thread_engine, rx, thread_level.clone());
+        {
+            let thread_inner = inner.clone();
+            let thread_engine = engine.clone();
+            let thread_config = config.clone();
+            let thread_level = audio_level.clone();
+            std::thread::Builder::new()
+                .name("voicenote-starter".into())
+                .spawn(move || {
+                    while let Ok(()) = starter_rx.recv() {
+                        let rx = {
+                            let mut guard = thread_inner.lock();
+                            if matches!(guard.state, SessionState::Idle) {
+                                Self::run_start(&mut guard, &thread_engine, &thread_config, false)
+                            } else {
+                                None
+                            }
+                        };
+                        if let Some(rx) = rx {
+                            Self::spawn_pump(&thread_inner, rx, thread_level.clone());
+                        }
                     }
-                }
-            })
-            .ok();
+                })
+                .ok();
+        }
 
         Self {
             inner,
@@ -111,17 +119,17 @@ impl SessionController {
         }
     }
 
-    /// 快捷键按下（toggle 开始 / hold 开始）——泵线程调用
+    /// 快捷键按下（toggle 开始 / hold 开始）——热键泵线程调用
     pub fn on_hotkey_pressed(&self) {
         let rx = {
-            let mut inner = self.inner.lock();
-            match inner.state {
+            let mut guard = self.inner.lock();
+            match guard.state {
                 SessionState::Idle => {
-                    let guard = self.inner.lock();
-                    Self::start_inner(&self.inner, &self.engine, &self.config, true)
+                    // 锁只此一次：启动逻辑内联执行（不重入）
+                    Self::run_start(&mut guard, &self.engine, &self.config, true)
                 }
                 SessionState::Listening { .. } => {
-                    drop(self.inner.lock());
+                    drop(guard);
                     self.finish_async();
                     None
                 }
@@ -129,7 +137,7 @@ impl SessionController {
             }
         };
         if let Some(rx) = rx {
-            Self::spawn_pump(&self.inner, &self.engine, rx, self.audio_level.clone());
+            Self::spawn_pump(&self.inner, rx, self.audio_level.clone());
         }
     }
 
@@ -141,14 +149,13 @@ impl SessionController {
         }
     }
 
-    /// 开始会话（共享实现；auto_end：是否受时长上限约束）
-    fn start_inner(
-        inner: &Arc<Mutex<ControllerInner>>,
+    /// 会话启动（调用方必须已持有 inner 锁；auto_end：是否受时长上限约束）
+    fn run_start(
+        guard: &mut ControllerInner,
         engine: &Arc<LocalEngine>,
         config: &Arc<Mutex<Config>>,
         auto_end: bool,
     ) -> Option<crossbeam_channel::Receiver<Vec<f32>>> {
-        let mut guard = inner.lock();
         guard.auto_end = auto_end;
         if !model::is_ready() {
             tracing::warn!("模型未就绪，触发后台下载");
@@ -192,7 +199,6 @@ impl SessionController {
     /// 采集泵线程：消费 PCM → VAD + ASR + 电平
     fn spawn_pump(
         inner: &Arc<Mutex<ControllerInner>>,
-        _engine: &Arc<LocalEngine>,
         rx: crossbeam_channel::Receiver<Vec<f32>>,
         audio_level: Arc<AtomicU32>,
     ) {
@@ -237,7 +243,7 @@ impl SessionController {
         });
     }
 
-    /// 异步结束会话：UI 立即返回；ASR 二遍精修在后台
+    /// 异步结束会话：UI 线程立即返回；ASR 二遍精修在后台
     pub fn finish_async(&self) {
         let (asr, mode, stash, current_text) = {
             let mut inner = self.inner.lock();
@@ -290,9 +296,7 @@ impl SessionController {
     pub fn tick(&self) {
         let should_end = {
             let inner = self.inner.lock();
-            if !inner.state.is_active() {
-                false
-            } else if !inner.auto_end {
+            if !inner.state.is_active() || !inner.auto_end {
                 false
             } else {
                 let max_ms = self.config.lock().vad.max_duration_ms;
