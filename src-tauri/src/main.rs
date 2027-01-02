@@ -65,7 +65,7 @@ fn main() -> tauri::Result<()> {
             let app_handle = app.handle().clone();
 
             // 系统托盘（Tauri 原生）
-            build_tray(app.handle())?;
+            build_tray(app.handle(), false)?;
 
             // 全局快捷键（Win32 服务，事件桥接线程）
             {
@@ -129,6 +129,10 @@ fn main() -> tauri::Result<()> {
                                 *s.overlay_shown.lock() = false;
                             }
                         }
+                        // 菜单文案随会话状态切换（开始聆听 ↔ 结束聆听）
+                        if last_active != active {
+                            let _ = rebuild_tray_menu(&app, active);
+                        }
                         last_active = active;
                     }
                 });
@@ -149,13 +153,15 @@ fn main() -> tauri::Result<()> {
             let state = app.state::<AppState>();
             match event.id().as_ref() {
                 "listen" => {
-                    state.controller.on_menu_toggle();
-                    // 会话在后台线程异步启动——同步检查 is_active() 必为 false，
-                    // 无条件显示浮窗（轮询任务在会话结束时隐藏）
-                    let _ = show_overlay_window(app);
-                    if let Some(s) = app.try_state::<AppState>() {
-                        *s.overlay_shown.lock() = true;
-                    }
+                    // 控制器操作可能持锁（采集泵推理中）→ 后台线程执行，主线程不冻结
+                    let app2 = app.clone();
+                    std::thread::spawn(move || {
+                        app2.state::<AppState>().controller.on_menu_toggle();
+                        let _ = show_overlay_window(&app2);
+                        if let Some(s) = app2.try_state::<AppState>() {
+                            *s.overlay_shown.lock() = true;
+                        }
+                    });
                 }
                 "settings" => show_main_window_hash(app, "#/settings"),
                 "stash" => show_main_window_hash(app, "#/stash"),
@@ -191,11 +197,21 @@ fn main() -> tauri::Result<()> {
 }
 
 /// 构建系统托盘
-fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
+fn build_tray(app: &tauri::AppHandle, listening: bool) -> tauri::Result<()> {
     let menu = Menu::with_items(
         app,
         &[
-            &MenuItem::with_id(app, "listen", "开始聆听", true, None::<&str>)?,
+            &MenuItem::with_id(
+                app,
+                "listen",
+                if listening {
+                    "结束聆听"
+                } else {
+                    "开始聆听"
+                },
+                true,
+                None::<&str>,
+            )?,
             &MenuItem::with_id(app, "settings", "设置", true, None::<&str>)?,
             &MenuItem::with_id(app, "stash", "暂存列表", true, None::<&str>)?,
             &MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?,
@@ -207,6 +223,28 @@ fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(false)
         .build(app)?;
+    Ok(())
+}
+
+/// 重建托盘菜单（聆听态切换「开始聆听」↔「结束聆听」）
+fn rebuild_tray_menu(app: &tauri::AppHandle, listening: bool) -> tauri::Result<()> {
+    let listen_label = if listening {
+        "结束聆听"
+    } else {
+        "开始聆听"
+    };
+    let menu = Menu::with_items(
+        app,
+        &[
+            &MenuItem::with_id(app, "listen", listen_label, true, None::<&str>)?,
+            &MenuItem::with_id(app, "settings", "设置", true, None::<&str>)?,
+            &MenuItem::with_id(app, "stash", "暂存列表", true, None::<&str>)?,
+            &MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?,
+        ],
+    )?;
+    if let Some(tray) = app.tray_by_id("main-tray") {
+        tray.set_menu(Some(menu))?;
+    }
     Ok(())
 }
 
