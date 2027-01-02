@@ -130,6 +130,15 @@ fn main() -> tauri::Result<()> {
 
             Ok(())
         })
+        .on_window_event(|window, event| {
+            // 主窗口关闭按钮 → 拦截销毁，改为隐藏（第二次打开仍可用）
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
         .on_menu_event(|app, event| {
             let state = app.state::<AppState>();
             match event.id().as_ref() {
@@ -143,14 +152,8 @@ fn main() -> tauri::Result<()> {
                         }
                     }
                 }
-                "settings" => show_main_window(app),
-                "stash" => {
-                    if let Some(w) = app.get_webview_window("main") {
-                        let _ = w.show();
-                        let _ = w.set_focus();
-                        let _ = w.eval("window.location.hash = '#/stash'");
-                    }
-                }
+                "settings" => show_main_window_hash(app, "#/settings"),
+                "stash" => show_main_window_hash(app, "#/stash"),
                 "quit" => app.exit(0),
                 _ => {}
             }
@@ -203,6 +206,15 @@ fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
 }
 
 /// 显示主窗口（设置页）
+/// 显示主窗口并跳转 hash 路由
+fn show_main_window_hash(app: &tauri::AppHandle, hash: &str) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.set_focus();
+        let _ = w.eval(&format!("window.location.hash = '{hash}'"));
+    }
+}
+
 fn show_main_window(app: &tauri::AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
