@@ -96,12 +96,12 @@ impl InjectorService {
             return;
         }
         let mut enigo = Enigo::new(&enigo::Settings::default()).expect("enigo 初始化失败");
+        // Ctrl+V 粘贴（光标处插入），不模拟 Ctrl+A 全选——
+        // 全选会选中输入框全部文字并干扰用户手动粘贴
         enigo.key(Key::Control, enigo::Direction::Press).ok();
-        enigo.key(Key::Unicode('a'), enigo::Direction::Press).ok();
-        enigo.key(Key::Unicode('a'), enigo::Direction::Release).ok();
-        enigo.key(Key::Control, enigo::Direction::Release).ok();
         enigo.key(Key::Unicode('v'), enigo::Direction::Press).ok();
         enigo.key(Key::Unicode('v'), enigo::Direction::Release).ok();
+        enigo.key(Key::Control, enigo::Direction::Release).ok();
         // 恢复剪贴板（异步窗口下尽力而为）
         let _ = cb.set_text(&backup);
     }

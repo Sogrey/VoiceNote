@@ -258,12 +258,8 @@ impl App for VoiceNoteApp {
             }
         }
         let show_overlay = active || self.error_until.is_some();
-        if show_overlay {
-            // 浮窗定位到屏幕右下角（每帧重发，防 winit 重新居中覆盖）
-            crate::services::win32::move_window_bottom_right(crate::services::win32::OVERLAY_TITLE);
-            if !self.overlay_active {
-                self.overlay_active = true;
-            }
+        if show_overlay && !self.overlay_active {
+            self.overlay_active = true;
         }
         let overlay_id = ViewportId::from_hash_of("overlay");
         if show_overlay {
@@ -274,6 +270,11 @@ impl App for VoiceNoteApp {
                     .with_inner_size([340.0, 150.0])
                     .with_decorations(false)
                     .with_always_on_top()
+                    // 创建即定位屏幕右下角（不再每帧 SetWindowPos——会干扰 egui 视口渲染）
+                    .with_position([
+                        (crate::services::win32::screen_size().0 - 350) as f32,
+                        (crate::services::win32::screen_size().1 - 160) as f32,
+                    ])
                     .with_title(crate::services::win32::OVERLAY_TITLE),
                 |o_ctx, _class| {
                     CentralPanel::default().show(o_ctx, |ui| {

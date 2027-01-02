@@ -123,6 +123,19 @@ pub fn set_window_visible(title: &str, visible: bool) -> bool {
     }
 }
 
+/// 主显示器尺寸（像素）
+pub fn screen_size() -> (i32, i32) {
+    unsafe {
+        let w = windows::Win32::UI::WindowsAndMessaging::GetSystemMetrics(
+            windows::Win32::UI::WindowsAndMessaging::SYSTEM_METRICS_INDEX(0),
+        );
+        let h = windows::Win32::UI::WindowsAndMessaging::GetSystemMetrics(
+            windows::Win32::UI::WindowsAndMessaging::SYSTEM_METRICS_INDEX(1),
+        );
+        (w, h)
+    }
+}
+
 /// 浮窗移到屏幕右下角（主显示器工作区）
 pub fn move_window_bottom_right(title: &str) -> bool {
     unsafe {
