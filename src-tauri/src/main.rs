@@ -15,9 +15,9 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use tauri::{
-    Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder,
-    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     menu::{Menu, MenuEvent, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder,
 };
 
 use services::config::Config;
@@ -33,6 +33,8 @@ struct AppState {
 }
 
 fn main() -> tauri::Result<()> {
+    // DPI 感知：GetSystemMetrics 与 Tauri 窗口坐标一致（浮窗定位）
+    services::win32::set_dpi_aware();
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -62,8 +64,8 @@ fn main() -> tauri::Result<()> {
                 let controller = controller.clone();
                 let app_handle = app_handle.clone();
                 let (tx, rx) = crossbeam_channel::unbounded::<bool>();
-                let hotkey =
-                    HotkeyService::new(&config_for_hotkey.global_hotkey).expect("快捷键服务初始化失败");
+                let hotkey = HotkeyService::new(&config_for_hotkey.global_hotkey)
+                    .expect("快捷键服务初始化失败");
                 let hold_mode = config_for_hotkey.hotkey_mode == "hold";
                 if let Err(e) = hotkey.register(tx, hold_mode) {
                     tracing::error!("全局快捷键注册失败: {e}");
@@ -73,9 +75,13 @@ fn main() -> tauri::Result<()> {
                         if pressed {
                             controller.on_hotkey_pressed();
                             // 快捷键开始的会话：显示浮窗
-                            let _ = show_overlay_window(&app_handle);
+                            match show_overlay_window(&app_handle) {
+                                Ok(()) => crate::services::debuglog::log("overlay: shown"),
+                                Err(e) => crate::services::debuglog::log(&format!(
+                                    "overlay: create failed: {e}"
+                                )),
+                            }
                         } else {
-                            controller.on_hotkey_released();
                         }
                     }
                 });
@@ -202,7 +208,7 @@ fn show_overlay_window(app: &tauri::AppHandle) -> tauri::Result<()> {
         return Ok(());
     }
     let (sw, sh) = win32::screen_size();
-    WebviewWindowBuilder::new(app, "overlay", WebviewUrl::App("index.html#/overlay".into()))
+    let win = WebviewWindowBuilder::new(app, "overlay", WebviewUrl::App("index.html".into()))
         .title("语笺 VoiceNote · 聆听")
         .inner_size(340.0, 300.0)
         .position((sw - 350) as f64, (sh - 350) as f64)
@@ -212,6 +218,8 @@ fn show_overlay_window(app: &tauri::AppHandle) -> tauri::Result<()> {
         .skip_taskbar(true)
         .visible(true)
         .build()?;
+    // hash 路由（WebviewUrl 的 fragment 不可靠，创建后 eval）
+    let _ = win.eval("window.location.hash = '#/overlay'");
     Ok(())
 }
 

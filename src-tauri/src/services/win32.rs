@@ -147,6 +147,15 @@ pub fn set_acrylic_backdrop(title: &str) {
 }
 
 /// 主显示器尺寸（像素）
+/// 进程 DPI 感知（让 GetSystemMetrics 与 Tauri 物理坐标一致）
+pub fn set_dpi_aware() {
+    unsafe {
+        use windows::Win32::UI::HiDpi::SetProcessDpiAwareness;
+        // PROCESS_PER_MONITOR_DPI_AWARE = 2
+        let _ = SetProcessDpiAwareness(windows::Win32::UI::HiDpi::PROCESS_PER_MONITOR_DPI_AWARE);
+    }
+}
+
 pub fn screen_size() -> (i32, i32) {
     unsafe {
         let w = windows::Win32::UI::WindowsAndMessaging::GetSystemMetrics(
