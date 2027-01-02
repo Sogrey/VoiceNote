@@ -62,7 +62,8 @@ impl VoiceNoteApp {
         // 快捷键事件通道
         let (hotkey_tx, hotkey_rx) = crossbeam_channel::unbounded::<bool>();
         let hotkey = HotkeyService::new(&config.global_hotkey).expect("快捷键服务初始化失败");
-        let hotkey_error = match hotkey.register(hotkey_tx.clone()) {
+        let hold_mode = config.hotkey_mode == "hold";
+        let hotkey_error = match hotkey.register(hotkey_tx.clone(), hold_mode) {
             Ok(()) => None,
             Err(e) => {
                 tracing::error!("全局快捷键注册失败（可能被占用）: {e}");
@@ -246,10 +247,12 @@ impl App for VoiceNoteApp {
             }
         }
         let show_overlay = active || self.error_until.is_some();
-        if show_overlay && !self.overlay_active {
-            self.overlay_active = true;
-            // 浮窗定位到屏幕右下角
+        if show_overlay {
+            // 浮窗定位到屏幕右下角（每帧重发，防 winit 重新居中覆盖）
             crate::services::win32::move_window_bottom_right(crate::services::win32::OVERLAY_TITLE);
+            if !self.overlay_active {
+                self.overlay_active = true;
+            }
         }
         let overlay_id = ViewportId::from_hash_of("overlay");
         if show_overlay {
@@ -308,8 +311,12 @@ impl VoiceNoteApp {
 
     /// 重新注册全局快捷键（配置保存后调用）
     fn reregister_hotkey(&mut self, combo: &str) {
-        match self.hotkey.reregister(combo, self.hotkey_tx.clone()) {
-            Ok(()) => self.hotkey_error = None,
+        let hold_mode = self.config.read().hotkey_mode == "hold";
+        match self
+            .hotkey
+            .reregister(combo, self.hotkey_tx.clone(), hold_mode)
+        {
+            Ok(()) => {}
             Err(e) => {
                 tracing::error!("快捷键重注册失败: {e}");
                 self.hotkey_error = Some(format!("快捷键注册失败（可能被其他程序占用）：{e}"));

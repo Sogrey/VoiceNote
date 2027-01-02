@@ -96,13 +96,13 @@ impl HotkeyService {
     }
 
     /// 注册快捷键（在独立线程的消息循环里），事件经 tx 转发
-    pub fn register(&self, tx: crossbeam_channel::Sender<bool>) -> Result<()> {
+    pub fn register(&self, tx: crossbeam_channel::Sender<bool>, hold_mode: bool) -> Result<()> {
         let combo = self.combo.lock().clone();
         let combo_for_log = combo.clone();
         std::thread::Builder::new()
             .name("voicenote-hotkey".into())
             .spawn(move || {
-                let _ = unsafe { run_hotkey_thread(combo, tx) };
+                let _ = unsafe { run_hotkey_thread(combo, tx, hold_mode) };
             })
             .map_err(|e| VoiceNoteError::Hotkey(e.to_string()))?;
         tracing::info!("全局快捷键已注册: {combo_for_log}");
@@ -110,14 +110,23 @@ impl HotkeyService {
     }
 
     /// 更新组合键并重新注册（保存配置后调用）
-    pub fn reregister(&self, combo: &str, tx: crossbeam_channel::Sender<bool>) -> Result<()> {
+    pub fn reregister(
+        &self,
+        combo: &str,
+        tx: crossbeam_channel::Sender<bool>,
+        hold_mode: bool,
+    ) -> Result<()> {
         *self.combo.lock() = combo.to_string();
-        self.register(tx)
+        self.register(tx, hold_mode)
     }
 }
 
 /// 快捷键线程：消息窗口 → RegisterHotKey → 消息循环 → 通道
-unsafe fn run_hotkey_thread(combo: String, tx: crossbeam_channel::Sender<bool>) -> Result<()> {
+unsafe fn run_hotkey_thread(
+    combo: String,
+    tx: crossbeam_channel::Sender<bool>,
+    hold_mode: bool,
+) -> Result<()> {
     use windows::core::PCWSTR;
 
     let (mods, vk) = parse_combo(&combo)?;
@@ -181,6 +190,18 @@ unsafe fn run_hotkey_thread(combo: String, tx: crossbeam_channel::Sender<bool>) 
         if msg.message == WM_HOTKEY && msg.wParam.0 == 1 {
             crate::services::debuglog::log("hotkey event: WM_HOTKEY received");
             let _ = tx.send(true);
+            // hold 模式：轮询按键抬起 → release 事件（RegisterHotKey 自身不发 release）
+            if hold_mode {
+                loop {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                    let state =
+                        windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(vk as i32);
+                    if (state as i32) & 0x8000 == 0 {
+                        break;
+                    }
+                }
+                let _ = tx.send(false);
+            }
         }
         let _ = TranslateMessage(&msg);
         DispatchMessageW(&msg);

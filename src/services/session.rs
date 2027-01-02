@@ -101,7 +101,7 @@ impl SessionController {
     /// 异步结束会话：UI 线程立即返回；ASR 二遍精修 + 输出在后台线程完成
     ///（同步 finish 会阻塞 UI 数秒，波形窗「卡住」的根因）
     pub fn finish_async(&self) {
-        let (asr, mode, stash) = {
+        let (asr, mode, stash, current_text) = {
             let mut inner = self.inner.lock();
             if !inner.state.is_active() {
                 return;
@@ -110,10 +110,22 @@ impl SessionController {
             inner.state = SessionState::Idle;
             inner.started_at = None;
             inner.last_voice_at = None;
+            let current_text = inner.text.clone();
             inner.text = String::new();
             let mode = inner.mode;
-            (inner.asr.take(), mode, self.stash.clone())
+            (inner.asr.take(), mode, self.stash.clone(), current_text)
         };
+
+        // 结束瞬间立即可粘贴：当前已转写文本马上写剪贴板（不等二遍精修）
+        if !current_text.is_empty() {
+            if let Ok(mut cb) = arboard::Clipboard::new() {
+                let _ = cb.set_text(&current_text);
+            }
+            crate::services::debuglog::log(&format!(
+                "finish: immediate clipboard write ({} chars)",
+                current_text.chars().count()
+            ));
+        }
 
         crate::services::debuglog::log("session finish: async (background refinement)");
         if let Some(mut asr) = asr {
