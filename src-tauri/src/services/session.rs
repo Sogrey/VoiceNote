@@ -143,9 +143,12 @@ impl SessionController {
 
     /// hold 模式快捷键松开
     pub fn on_hotkey_released(&self) {
-        let active = matches!(self.inner.lock().state, SessionState::Listening { .. });
-        if active {
-            self.finish_async();
+        // 仅 hold 模式结束会话；toggle 模式忽略松开（等二次按下）
+        if self.config.lock().hotkey_mode == "hold" {
+            let active = matches!(self.inner.lock().state, SessionState::Listening { .. });
+            if active {
+                self.finish_async();
+            }
         }
     }
 

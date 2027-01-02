@@ -10,7 +10,7 @@
   --panel: rgba(14, 16, 20, 0.78);
   --border: rgba(255, 255, 255, 0.1);
   --text: #e8eaee;
-  --text-dim: #9aa0a8;
+  --text-dim: #b4bac2;
   --accent: #ff8c1a;
   --accent-blue: #38d4e0;
   --danger: #eb3c3c;
@@ -70,6 +70,7 @@ input[type="checkbox"] {
   height: 15px;
   accent-color: var(--accent);
   cursor: pointer;
+  filter: brightness(1.15);
 }
 
 /* 深色细滚动条 */

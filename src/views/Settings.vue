@@ -120,9 +120,9 @@ select {
   width: 100%;
   padding: 7px 10px;
   border-radius: 8px;
-  border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--text);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.1);
+  color: #f0f2f5;
   font-family: inherit;
   font-size: 13px;
 }
@@ -140,7 +140,7 @@ button {
   font-size: 12px;
 }
 .dim {
-  color: var(--text-dim);
+  color: #c0c6ce;
   font-size: 12px;
 }
 </style>
