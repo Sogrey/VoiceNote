@@ -144,12 +144,11 @@ fn main() -> tauri::Result<()> {
             match event.id().as_ref() {
                 "listen" => {
                     state.controller.on_menu_toggle();
-                    // 菜单开启的会话：显示浮窗（轮询任务负责结束时隐藏）
-                    if state.controller.state().is_active() {
-                        let _ = show_overlay_window(app);
-                        if let Some(s) = app.try_state::<AppState>() {
-                            *s.overlay_shown.lock() = true;
-                        }
+                    // 会话在后台线程异步启动——同步检查 is_active() 必为 false，
+                    // 无条件显示浮窗（轮询任务在会话结束时隐藏）
+                    let _ = show_overlay_window(app);
+                    if let Some(s) = app.try_state::<AppState>() {
+                        *s.overlay_shown.lock() = true;
                     }
                 }
                 "settings" => show_main_window_hash(app, "#/settings"),
