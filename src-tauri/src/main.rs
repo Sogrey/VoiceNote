@@ -102,12 +102,17 @@ fn main() -> tauri::Result<()> {
                 let app = app_handle.clone();
                 tauri::async_runtime::spawn(async move {
                     let mut last_active = false;
+                    let mut tick_count = 0u32;
                     loop {
                         tokio::time::sleep(Duration::from_millis(100)).await;
                         let state = app.state::<AppState>();
                         let active = state.controller.state().is_active();
                         let text = state.controller.partial_text();
                         let level = state.controller.audio_level();
+                        tick_count += 1;
+                        if tick_count % 50 == 0 {
+                            crate::services::debuglog::log("poll: alive");
+                        }
                         let _ = app.emit(
                             "session",
                             serde_json::json!({
@@ -117,6 +122,7 @@ fn main() -> tauri::Result<()> {
                             }),
                         );
                         // 会话结束：隐藏浮窗
+                        crate::services::debuglog::log("poll: session ended -> hide overlay");
                         if last_active && !active {
                             hide_overlay_window(&app);
                             if let Some(s) = app.try_state::<AppState>() {
@@ -271,6 +277,7 @@ fn show_overlay(app: tauri::AppHandle) {
 #[tauri::command]
 fn end_session(app: tauri::AppHandle) {
     if let Some(state) = app.try_state::<AppState>() {
+        crate::services::debuglog::log("end_session invoked");
         let was_active = state.controller.state().is_active();
         state.controller.on_menu_toggle();
         if was_active {
