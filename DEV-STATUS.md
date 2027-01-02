@@ -104,3 +104,5 @@ src/
 - Conventional Commits（type/scope 英文，subject 中文，「——」分隔）
 - dev 攒批 → `chore(release): vX.Y.Z` → 合并 main → push（CI 自动打 tag + Release）
 - 发版推送前须用户确认
+
+> AI生成

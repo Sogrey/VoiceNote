@@ -348,6 +348,12 @@ impl SessionController {
     pub fn audio_level(&self) -> u32 {
         self.audio_level.load(Ordering::Relaxed)
     }
+
+    /// 已聆听秒数（计时行展示）
+    pub fn elapsed_secs(&self) -> u64 {
+        let inner = self.inner.lock();
+        inner.started_at.map(|t| t.elapsed().as_secs()).unwrap_or(0)
+    }
     pub fn stash_entries(&self) -> Vec<crate::services::stash::StashEntry> {
         self.stash.entries()
     }
