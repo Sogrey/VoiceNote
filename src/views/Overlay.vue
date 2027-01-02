@@ -38,6 +38,18 @@ onUnmounted(() => unlisten?.());
 // Canvas 绘制：蓝青渐变柱、中线对称
 watch(bars, draw, { deep: true });
 
+// 转写文字多行自动滚动（最新在底）
+const textpanel = ref<HTMLElement | null>(null);
+watch(
+  () => text.value,
+  () => {
+    requestAnimationFrame(() => {
+      const el = textpanel.value;
+      if (el) el.scrollTop = el.scrollHeight;
+    });
+  },
+);
+
 function draw() {
   const cv = canvas.value;
   if (!cv) return;
@@ -98,16 +110,16 @@ async function endSession() {
       <span class="status idle" v-else>待命中 — 按下快捷键开始聆听</span>
     </div>
 
-    <!-- 波形区 -->
-    <div class="wave">
-      <canvas ref="canvas" width="312" height="92"></canvas>
-      <div class="cursor"></div>
-    </div>
-
-    <!-- 文字面板 -->
-    <div class="textpanel">
+    <!-- 文字面板（多行，自动滚动，最新在底） -->
+    <div class="textpanel" ref="textpanel">
       <div class="text">{{ text || "（等待语音…）" }}</div>
       <div class="recognizing" v-if="active">正在识别…</div>
+    </div>
+
+    <!-- 波形区（底部，两行文字高度） -->
+    <div class="wave">
+      <canvas ref="canvas" width="312" height="40"></canvas>
+      <div class="cursor"></div>
     </div>
   </div>
 </template>
@@ -187,7 +199,7 @@ async function endSession() {
 }
 .wave {
   position: relative;
-  height: 92px;
+  height: 40px;
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 10px;
   overflow: hidden;
