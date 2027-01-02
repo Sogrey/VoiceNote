@@ -163,12 +163,19 @@ impl App for VoiceNoteApp {
         // 主窗口：屏外（启动）/ 屏内（设置打开）。隐藏会杀死 eframe 重绘循环，
         // 用 SetWindowPos 移动代替 SW_HIDE。
         if self.main_visible != self.main_win_state.unwrap_or(false) {
-            if self.main_visible {
-                crate::services::win32::move_window_onscreen();
+            let ok = if self.main_visible {
+                crate::services::win32::move_window_onscreen()
             } else {
-                crate::services::win32::move_window_offscreen();
+                crate::services::win32::move_window_offscreen()
+            };
+            crate::services::debuglog::log(&format!(
+                "main window move {} (visible={})",
+                if ok { "OK" } else { "FAILED" },
+                self.main_visible
+            ));
+            if ok {
+                self.main_win_state = Some(self.main_visible);
             }
-            self.main_win_state = Some(self.main_visible);
         }
         // 主窗口去任务栏图标（WS_EX_TOOLWINDOW）
         if self.frames == 1 {

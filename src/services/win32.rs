@@ -73,6 +73,7 @@ pub fn move_window_offscreen() -> bool {
             tracing::error!("未找到主窗口（移屏外失败）");
             return false;
         };
+        let _ = ShowWindow(hwnd, SW_SHOW);
         let _ = SetWindowPos(
             hwnd,
             HWND_BOTTOM,
@@ -93,6 +94,7 @@ pub fn move_window_onscreen() -> bool {
             tracing::error!("未找到主窗口（移回失败）");
             return false;
         };
+        let _ = ShowWindow(hwnd, SW_SHOW);
         let _ = SetWindowPos(
             hwnd,
             HWND_TOP,
@@ -135,7 +137,7 @@ pub fn move_window_bottom_right(title: &str) -> bool {
         );
         let x = (w - 360).max(0);
         let y = (h - 200).max(0);
-        let _ = SetWindowPos(
+        let ok = SetWindowPos(
             hwnd,
             HWND_TOP,
             x,
@@ -144,7 +146,12 @@ pub fn move_window_bottom_right(title: &str) -> bool {
             0,
             SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW,
         );
-        true
+        crate::services::debuglog::log(if ok.is_ok() {
+            "window moved bottom-right OK"
+        } else {
+            "window moved bottom-right FAILED"
+        });
+        ok.is_ok()
     }
 }
 
