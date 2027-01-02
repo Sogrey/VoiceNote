@@ -1,6 +1,6 @@
 [package]
 name = "voicenote"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "语笺 VoiceNote — 静默后台、一键唤起、本地实时语音转文字"
 license = "MIT"
