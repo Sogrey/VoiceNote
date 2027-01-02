@@ -30,6 +30,7 @@ struct AppState {
     controller: Arc<SessionController>,
     config: Mutex<Config>,
     overlay_shown: Mutex<bool>,
+    last_menu_action: Mutex<Option<std::time::Instant>>,
 }
 
 fn main() -> tauri::Result<()> {
@@ -60,6 +61,7 @@ fn main() -> tauri::Result<()> {
                 controller: controller.clone(),
                 config: Mutex::new(config),
                 overlay_shown: Mutex::new(false),
+                last_menu_action: Mutex::new(None),
             };
             app.manage(state);
             let app_handle = app.handle().clone();
@@ -150,6 +152,15 @@ fn main() -> tauri::Result<()> {
             }
         })
         .on_menu_event(|app, event| {
+            // 菜单事件防抖：muda 通道单次点击重复投递 2-3 次（否则会话来回 flap）
+            let now = std::time::Instant::now();
+            let last = *app.state::<AppState>().last_menu_action.lock();
+            if let Some(t) = last {
+                if now.duration_since(t) < std::time::Duration::from_millis(500) {
+                    return;
+                }
+            }
+            *app.state::<AppState>().last_menu_action.lock() = Some(now);
             let state = app.state::<AppState>();
             match event.id().as_ref() {
                 "listen" => {
@@ -314,15 +325,19 @@ fn show_overlay(app: tauri::AppHandle) {
 /// 结束会话（浮窗关闭按钮 / 菜单「结束聆听」调用）
 #[tauri::command]
 fn end_session(app: tauri::AppHandle) {
-    if let Some(state) = app.try_state::<AppState>() {
-        crate::services::debuglog::log("end_session invoked");
-        let was_active = state.controller.state().is_active();
-        state.controller.on_menu_toggle();
-        if was_active {
-            crate::services::debuglog::log("end_session: finished");
+    crate::services::debuglog::log("end_session invoked");
+    // 控制器持锁（采集泵推理中）→ 后台线程执行，主线程不冻结
+    let app2 = app.clone();
+    std::thread::spawn(move || {
+        if let Some(state) = app2.try_state::<AppState>() {
+            let was_active = state.controller.state().is_active();
+            state.controller.on_menu_toggle();
+            if was_active {
+                crate::services::debuglog::log("end_session: finished");
+            }
         }
-    }
-    hide_overlay(app);
+        let _ = hide_overlay(app2);
+    });
 }
 
 #[tauri::command]
