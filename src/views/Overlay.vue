@@ -112,7 +112,7 @@ async function endSession() {
 
     <!-- 文字面板（多行，自动滚动，最新在底） -->
     <div class="textpanel" ref="textpanel">
-      <div class="text">{{ text || "（等待语音…）" }}</div>
+      <div class="text">{{ text }}</div>
       <div class="recognizing" v-if="active">正在识别…</div>
     </div>
 
