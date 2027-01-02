@@ -75,7 +75,8 @@ async function hideSelf() {
   await getCurrentWindow().hide();
 }
 async function endSession() {
-  await invoke("hide_overlay");
+  // 关闭 = 结束会话（写剪贴板）+ 隐藏浮窗
+  await invoke("end_session");
 }
 </script>
 

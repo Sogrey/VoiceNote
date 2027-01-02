@@ -90,6 +90,8 @@ fn main() -> tauri::Result<()> {
                                 )),
                             }
                         } else {
+                            crate::services::debuglog::log("hotkey: released -> finish");
+                            controller.on_hotkey_released();
                         }
                     }
                 });
@@ -171,6 +173,7 @@ fn main() -> tauri::Result<()> {
             save_config,
             get_stash,
             remove_stash,
+            end_session,
             quit_app,
         ])
         .run(tauri::generate_context!())
@@ -251,6 +254,19 @@ fn show_overlay(app: tauri::AppHandle) {
     if let Some(state) = app.try_state::<AppState>() {
         *state.overlay_shown.lock() = true;
     }
+}
+
+/// 结束会话（浮窗关闭按钮 / 菜单「结束聆听」调用）
+#[tauri::command]
+fn end_session(app: tauri::AppHandle) {
+    if let Some(state) = app.try_state::<AppState>() {
+        let was_active = state.controller.state().is_active();
+        state.controller.on_menu_toggle();
+        if was_active {
+            crate::services::debuglog::log("end_session: finished");
+        }
+    }
+    hide_overlay(app);
 }
 
 #[tauri::command]
