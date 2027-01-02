@@ -85,8 +85,8 @@ jobs:
           "@
           $notes | Out-File -Encoding utf8 NOTES.md
           gh release create "$env:TAG" --title "语笺 VoiceNote $env:TAG" --notes-file NOTES.md `
-            "target/${{ matrix.target }}/release/voicenote.exe"
+            "src-tauri/target/${{ matrix.target }}/release/voicenote.exe"
           if ($LASTEXITCODE -ne 0) {
             gh release edit "$env:TAG" --notes-file NOTES.md
-            gh release upload "$env:TAG" "target/${{ matrix.target }}/release/voicenote.exe"
+            gh release upload "$env:TAG" "src-tauri/target/${{ matrix.target }}/release/voicenote.exe"
           }
