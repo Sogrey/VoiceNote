@@ -1,0 +1,46 @@
+[package]
+name = "voicenote"
+version = "0.2.0"
+edition = "2021"
+description = "语笺 VoiceNote — 静默后台、一键唤起、本地实时语音转文字"
+license = "MIT"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-notification = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+parking_lot = "0.12"
+crossbeam-channel = "0.5"
+tokio = { version = "1", features = ["sync", "rt"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+thiserror = "1"
+# 服务层（保留）
+cpal = "0.15"
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_Media_Audio",
+    "Win32_System_Com",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+] }
+tray-icon = "0.20"
+arboard = "3"
+enigo = "0.6"
+reqwest = { version = "0.12", default-features = false, features = ["json", "blocking"] }
+flate2 = "1"
+# tinyasr：vendoring Apache-2.0 源码自编译（绕开 crates.io GPL 元数据）
+tinyasr = { path = "../vendor/tinyasr" }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

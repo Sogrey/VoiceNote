@@ -11,7 +11,7 @@ use parking_lot::Mutex;
 use crate::services::config::Config;
 
 /// 一条暂存记录
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize)]
 pub struct StashEntry {
     pub id: u64,
     pub text: String,

@@ -1,0 +1,276 @@
+//! 语笺 VoiceNote — Tauri 2 入口
+//!
+//! 服务层（hotkey/audio/session/engine/injector/stash）原样复用，
+//! UI 宿主换为 Tauri：主窗口（设置页）+ 浮窗（WebviewWindow，CSS 毛玻璃）。
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod engines;
+mod error;
+mod services;
+mod state;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use parking_lot::Mutex;
+use tauri::{
+    Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder,
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    menu::{Menu, MenuEvent, MenuItem},
+};
+
+use services::config::Config;
+use services::hotkey::HotkeyService;
+use services::session::SessionController;
+use services::win32;
+
+/// 应用状态：会话控制器 + 配置 + 浮窗标志
+struct AppState {
+    controller: Arc<SessionController>,
+    config: Mutex<Config>,
+    overlay_shown: Mutex<bool>,
+}
+
+fn main() -> tauri::Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .init();
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
+        .setup(|app| {
+            let config = Config::load().unwrap_or_default();
+            let config_for_hotkey = config.clone();
+            let controller = Arc::new(SessionController::new(config.clone()));
+            let state = AppState {
+                controller: controller.clone(),
+                config: Mutex::new(config),
+                overlay_shown: Mutex::new(false),
+            };
+            app.manage(state);
+            let app_handle = app.handle().clone();
+
+            // 系统托盘（Tauri 原生）
+            build_tray(app.handle())?;
+
+            // 全局快捷键（Win32 服务，事件桥接线程）
+            {
+                let controller = controller.clone();
+                let app_handle = app_handle.clone();
+                let (tx, rx) = crossbeam_channel::unbounded::<bool>();
+                let hotkey =
+                    HotkeyService::new(&config_for_hotkey.global_hotkey).expect("快捷键服务初始化失败");
+                let hold_mode = config_for_hotkey.hotkey_mode == "hold";
+                if let Err(e) = hotkey.register(tx, hold_mode) {
+                    tracing::error!("全局快捷键注册失败: {e}");
+                }
+                std::thread::spawn(move || {
+                    while let Ok(pressed) = rx.recv() {
+                        if pressed {
+                            controller.on_hotkey_pressed();
+                            // 快捷键开始的会话：显示浮窗
+                            let _ = show_overlay_window(&app_handle);
+                        } else {
+                            controller.on_hotkey_released();
+                        }
+                    }
+                });
+            }
+
+            // 状态轮询任务：会话/文本/电平 → 前端事件；会话结束隐藏浮窗
+            {
+                let app = app_handle.clone();
+                tauri::async_runtime::spawn(async move {
+                    let mut last_active = false;
+                    loop {
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                        let state = app.state::<AppState>();
+                        let active = state.controller.state().is_active();
+                        let text = state.controller.partial_text();
+                        let level = state.controller.audio_level();
+                        let _ = app.emit(
+                            "session",
+                            serde_json::json!({
+                                "active": active,
+                                "text": text,
+                                "level": level,
+                            }),
+                        );
+                        // 会话结束：隐藏浮窗
+                        if last_active && !active {
+                            hide_overlay_window(&app);
+                            if let Some(s) = app.try_state::<AppState>() {
+                                *s.overlay_shown.lock() = false;
+                            }
+                        }
+                        last_active = active;
+                    }
+                });
+            }
+
+            Ok(())
+        })
+        .on_menu_event(|app, event| {
+            let state = app.state::<AppState>();
+            match event.id().as_ref() {
+                "listen" => {
+                    state.controller.on_menu_toggle();
+                    // 菜单开启的会话：显示浮窗（轮询任务负责结束时隐藏）
+                    if state.controller.state().is_active() {
+                        let _ = show_overlay_window(app);
+                        if let Some(s) = app.try_state::<AppState>() {
+                            *s.overlay_shown.lock() = true;
+                        }
+                    }
+                }
+                "settings" => show_main_window(app),
+                "stash" => {
+                    if let Some(w) = app.get_webview_window("main") {
+                        let _ = w.show();
+                        let _ = w.set_focus();
+                        let _ = w.eval("window.location.hash = '#/stash'");
+                    }
+                }
+                "quit" => app.exit(0),
+                _ => {}
+            }
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_main_window(tray.app_handle());
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            open_settings,
+            show_overlay,
+            hide_overlay,
+            get_config,
+            save_config,
+            get_stash,
+            remove_stash,
+            quit_app,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+
+    Ok(())
+}
+
+/// 构建系统托盘
+fn build_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let menu = Menu::with_items(
+        app,
+        &[
+            &MenuItem::with_id(app, "listen", "开始聆听", true, None::<&str>)?,
+            &MenuItem::with_id(app, "settings", "设置", true, None::<&str>)?,
+            &MenuItem::with_id(app, "stash", "暂存列表", true, None::<&str>)?,
+            &MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?,
+        ],
+    )?;
+    let _tray = TrayIconBuilder::with_id("main-tray")
+        .icon(app.default_window_icon().unwrap().clone())
+        .tooltip("语笺 VoiceNote — 静默待命")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .build(app)?;
+    Ok(())
+}
+
+/// 显示主窗口（设置页）
+fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.set_focus();
+        let _ = w.eval("window.location.hash = '#/settings'");
+    }
+}
+
+/// 显示浮窗（会话激活时；已存在则 show）
+fn show_overlay_window(app: &tauri::AppHandle) -> tauri::Result<()> {
+    if let Some(w) = app.get_webview_window("overlay") {
+        let _ = w.show();
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    let (sw, sh) = win32::screen_size();
+    WebviewWindowBuilder::new(app, "overlay", WebviewUrl::App("index.html#/overlay".into()))
+        .title("语笺 VoiceNote · 聆听")
+        .inner_size(340.0, 300.0)
+        .position((sw - 350) as f64, (sh - 350) as f64)
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .visible(true)
+        .build()?;
+    Ok(())
+}
+
+/// 隐藏浮窗
+fn hide_overlay_window(app: &tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("overlay") {
+        let _ = w.hide();
+    }
+}
+
+// ── Tauri 命令 ──
+
+#[tauri::command]
+fn open_settings(app: tauri::AppHandle) {
+    show_main_window(&app);
+}
+
+#[tauri::command]
+fn show_overlay(app: tauri::AppHandle) {
+    let _ = show_overlay_window(&app);
+    if let Some(state) = app.try_state::<AppState>() {
+        *state.overlay_shown.lock() = true;
+    }
+}
+
+#[tauri::command]
+fn hide_overlay(app: tauri::AppHandle) {
+    hide_overlay_window(&app);
+    if let Some(state) = app.try_state::<AppState>() {
+        *state.overlay_shown.lock() = false;
+    }
+}
+
+#[tauri::command]
+fn get_config(state: State<'_, AppState>) -> Config {
+    state.config.lock().clone()
+}
+
+#[tauri::command]
+fn save_config(app: tauri::AppHandle, config: Config) -> Result<(), String> {
+    config.save().map_err(|e| e.to_string())?;
+    if let Some(state) = app.try_state::<AppState>() {
+        *state.config.lock() = config.clone();
+        state.controller.set_config(config);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn get_stash(state: State<'_, AppState>) -> Vec<services::stash::StashEntry> {
+    state.controller.stash_entries()
+}
+
+#[tauri::command]
+fn remove_stash(state: State<'_, AppState>, id: u64) {
+    state.controller.remove_stash_entry(id);
+}
+
+#[tauri::command]
+fn quit_app(app: tauri::AppHandle) {
+    app.exit(0);
+}
