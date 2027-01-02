@@ -1,17 +1,28 @@
-//! 状态浮窗：无边框置顶小窗（聆听态 / 波形 / 实时文本）
+//! 状态浮窗：聆听态 / 真实音频波形 / 实时文本
 //!
-//! 由 App 在会话激活时以 egui viewport 显示（decorations=false,
-//! always_on_top），会话结束自动关闭。
+//! 波形条高度来自采集泵线程计算的 RMS 电平（audio_level），
+//! 模块级平滑（上升直取、下降缓落）——跟随真实语音起伏。
+
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use egui::{pos2, Color32};
 
 use crate::state::SessionState;
 
+/// 平滑后的显示电平（0..=32767）
+static SMOOTH_LEVEL: AtomicU32 = AtomicU32::new(0);
+
 /// 浮窗内容渲染
-pub fn render(ctx: &egui::Context, ui: &mut egui::Ui, state: &SessionState, text: &str) {
+pub fn render(
+    ctx: &egui::Context,
+    ui: &mut egui::Ui,
+    state: &SessionState,
+    text: &str,
+    level: u32,
+) {
     let active = state.is_active();
 
-    // 聆听态呼吸底色（复古橙强调， painter 绘制半透明层）
+    // 聆听态呼吸底色
     if active {
         let pulse = 0.5 + 0.5 * ((ctx.input(|i| i.time) as f32) * 2.0).sin();
         let tint = Color32::from_rgb(
@@ -44,19 +55,29 @@ pub fn render(ctx: &egui::Context, ui: &mut egui::Ui, state: &SessionState, text
     );
 
     if active {
-        // 波形动画（阶段二占位：正弦波；阶段三接真实 RMS）
-        let t = ctx.input(|i| i.time) as f32;
+        // 平滑电平：上升直取、下降缓落
+        let prev = SMOOTH_LEVEL.load(Ordering::Relaxed);
+        let next = if level >= prev {
+            level
+        } else {
+            (prev as f32 * 0.80 + level as f32 * 0.20) as u32
+        };
+        SMOOTH_LEVEL.store(next, Ordering::Relaxed);
+
         ui.add_space(8.0);
         ui.allocate_space(egui::vec2(ui.available_width(), 28.0));
         let rect = ui.available_rect_before_wrap();
-        let n = (rect.width() / 6.0).floor() as usize;
+        let n = 12usize;
+        let bar_w = (rect.width() / n as f32).floor().max(2.0);
         let mid = rect.center().y;
+        let scaled = next as f32 / 32767.0;
         for i in 0..n {
-            let phase = t * 6.0_f32 + (i as f32) * 0.55;
-            let h = 6.0 + 10.0 * (0.5 + 0.5 * phase.sin()).abs();
-            let x = rect.left() + i as f32 * 6.0_f32;
+            // 相邻条微差，制造频谱起伏感
+            let sample = scaled * (0.65 + 0.35 * ((i as f32) * 0.8).sin());
+            let h = 3.0 + 22.0 * sample.clamp(0.0, 1.0);
+            let x = rect.left() + i as f32 * bar_w;
             ui.painter().line_segment(
-                [pos2(x, mid - h / 2.0), pos2(x, mid + h / 2.0)],
+                [pos2(x, mid - h / 2.0), pos2(x + bar_w - 1.0, mid + h / 2.0)],
                 egui::Stroke::new(2.0_f32, Color32::from_rgb(255, 140, 0)),
             );
         }
@@ -70,5 +91,7 @@ pub fn render(ctx: &egui::Context, ui: &mut egui::Ui, state: &SessionState, text
             })
             .color(Color32::from_rgb(230, 230, 230)),
         );
+    } else {
+        SMOOTH_LEVEL.store(0, Ordering::Relaxed);
     }
 }

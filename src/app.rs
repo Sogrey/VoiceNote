@@ -170,6 +170,10 @@ impl App for VoiceNoteApp {
             }
             self.main_win_state = Some(self.main_visible);
         }
+        // 主窗口去任务栏图标（WS_EX_TOOLWINDOW）
+        if self.frames == 1 {
+            crate::services::win32::set_window_toolwindow();
+        }
         // 启动期诊断：前 30 帧逐段记录，确认事件循环存活
         if self.frames < 30 {
             crate::services::debuglog::log(&format!(
@@ -266,7 +270,7 @@ impl App for VoiceNoteApp {
                     .with_title(crate::services::win32::OVERLAY_TITLE),
                 |o_ctx, _class| {
                     CentralPanel::default().show(o_ctx, |ui| {
-                        overlay::render(o_ctx, ui, &state, &text);
+                        overlay::render(o_ctx, ui, &state, &text, self.controller.audio_level());
                     });
                 },
             );

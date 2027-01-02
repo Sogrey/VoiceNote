@@ -148,6 +148,20 @@ pub fn move_window_bottom_right(title: &str) -> bool {
     }
 }
 
+/// 主窗口去任务栏图标（WS_EX_TOOLWINDOW）
+pub fn set_window_toolwindow() {
+    unsafe {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetWindowLongW, SetWindowLongW, GWL_EXSTYLE, WS_EX_TOOLWINDOW,
+        };
+        let Some(hwnd) = find_main_window() else {
+            return;
+        };
+        let style = GetWindowLongW(hwnd, GWL_EXSTYLE);
+        let _ = SetWindowLongW(hwnd, GWL_EXSTYLE, style | WS_EX_TOOLWINDOW.0 as i32);
+    }
+}
+
 /// 向主窗口发送 WM_CLOSE（保留备用；退出现走 process::exit）
 #[allow(dead_code)]
 pub fn close_main_window() -> bool {
