@@ -65,21 +65,21 @@ pub fn render(
         SMOOTH_LEVEL.store(next, Ordering::Relaxed);
 
         ui.add_space(8.0);
-        ui.allocate_space(egui::vec2(ui.available_width(), 28.0));
+        ui.allocate_space(egui::vec2(ui.available_width(), 36.0));
         let rect = ui.available_rect_before_wrap();
-        let n = 12usize;
-        let bar_w = (rect.width() / n as f32).floor().max(2.0);
+        let n = 28usize;
+        let slot = rect.width() / n as f32;
+        let bar_w = (slot * 0.55).max(2.0);
         let mid = rect.center().y;
         let scaled = next as f32 / 32767.0;
         for i in 0..n {
-            // 相邻条微差，制造频谱起伏感；竖条（矩形填充）
-            let sample = scaled * (0.65 + 0.35 * ((i as f32) * 0.8).sin());
-            let h = 4.0 + 22.0 * sample.clamp(0.0, 1.0);
-            let x = rect.left() + i as f32 * bar_w;
-            let bar_rect =
-                egui::Rect::from_min_size(pos2(x, mid - h / 2.0), egui::vec2(bar_w - 1.0, h));
+            // 每根柱以中心为轴上下对称；高度随电平 + 微差起伏
+            let sample = scaled * (0.55 + 0.45 * ((i as f32) * 0.55).sin());
+            let h = 3.0 + 30.0 * sample.clamp(0.0, 1.0);
+            let x = rect.left() + i as f32 * slot + (slot - bar_w) / 2.0;
+            let bar_rect = egui::Rect::from_min_size(pos2(x, mid - h / 2.0), egui::vec2(bar_w, h));
             ui.painter()
-                .rect_filled(bar_rect, 1.0, Color32::from_rgb(255, 140, 0));
+                .rect_filled(bar_rect, 0.0, Color32::from_rgb(255, 140, 0));
         }
 
         ui.add_space(6.0);
