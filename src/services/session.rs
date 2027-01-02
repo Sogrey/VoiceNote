@@ -355,38 +355,25 @@ impl SessionController {
         inner.text = String::new();
     }
 
-    /// UI 每帧调用：静音超时 / 时长上限自动结束（异步收尾，不阻塞 UI）
+    /// UI 每帧调用：仅单次时长上限自动结束（静音时段不再打断——
+    /// 所有模式都有明确结束操作：快捷键切换/hold 松开/菜单）
     pub fn tick(&self) {
         let should_end = {
-            let mut inner = self.inner.lock();
+            let inner = self.inner.lock();
             if !inner.state.is_active() {
                 false
             } else if !inner.auto_end {
-                // 菜单开始的会话：不受静音超时/时长上限约束（仅手动结束）
+                // 菜单开始的会话：仅手动结束
                 false
             } else {
-                let silence_ms = self.config.lock().vad.silence_timeout_ms;
+                // 不再因静音时段自动结束；仅保留时长上限（防失控）
                 let max_ms = self.config.lock().vad.max_duration_ms;
                 let now = Instant::now();
-                if let Some(started) = inner.started_at {
-                    if now.duration_since(started) >= Duration::from_millis(max_ms) {
-                        tracing::info!("达到单次时长上限，自动结束");
-                        true
-                    } else if let Some(last) = inner.last_voice_at {
-                        if !inner.vad.is_speaking()
-                            && now.duration_since(last) >= Duration::from_millis(silence_ms)
-                        {
-                            tracing::info!("静音超时，自动结束");
-                            true
-                        } else {
-                            false
-                        }
-                    } else {
-                        false
-                    }
-                } else {
-                    false
-                }
+                matches!(
+                    inner.started_at,
+                    Some(started)
+                    if now.duration_since(started) >= Duration::from_millis(max_ms)
+                )
             }
         };
         if should_end {
