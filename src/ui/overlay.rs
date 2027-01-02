@@ -161,13 +161,22 @@ pub fn render(
     // 时间刻度（底部）
     for i in 0..5 {
         let x = wave_rect.left() + wave_rect.width() * i as f32 / 4.0;
-        ui.painter().line_segment(
-            [
-                pos2(x, wave_rect.bottom() - 4.0),
-                pos2(x, wave_rect.bottom() - 1.0),
-            ],
-            egui::Stroke::new(1.0, Color32::from_rgb(70, 72, 78)),
-        );
+    ui.painter().line_segment(
+        [
+            pos2(wave_rect.left(), mid),
+            pos2(wave_rect.right(), mid),
+        ],
+        egui::Stroke::new(1.0, Color32::from_rgb(48, 48, 54)),
+    );
+    // 红色进度游标线（波形中央）
+    let cursor_x = wave_rect.center().x;
+    ui.painter().line_segment(
+        [
+            pos2(cursor_x, wave_rect.top() + 2.0),
+            pos2(cursor_x, wave_rect.bottom() - 2.0),
+        ],
+        egui::Stroke::new(1.0, Color32::from_rgb(235, 70, 70)),
+    );
     }
     // 蓝青渐变波形柱（中线对称、峰值归一化）
     let n = 36usize;

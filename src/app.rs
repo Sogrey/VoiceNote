@@ -274,6 +274,8 @@ impl App for VoiceNoteApp {
         let show_overlay = active || self.error_until.is_some();
         if show_overlay && !self.overlay_active {
             self.overlay_active = true;
+            // 挂 Windows 11 系统毛玻璃（Acrylic）——真实玻璃质感
+            crate::services::win32::set_acrylic_backdrop(crate::services::win32::OVERLAY_TITLE);
         }
         let overlay_id = ViewportId::from_hash_of("overlay");
         if show_overlay {
@@ -283,6 +285,7 @@ impl App for VoiceNoteApp {
                 ViewportBuilder::default()
                     .with_inner_size([340.0, 300.0])
                     .with_decorations(false)
+                    .with_transparent(true)
                     .with_always_on_top()
                     // 创建即定位屏幕右下角、抬到任务栏之上（任务栏约 48px）
                     .with_position([

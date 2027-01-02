@@ -126,6 +126,26 @@ pub fn set_window_visible(title: &str, visible: bool) -> bool {
     }
 }
 
+/// 挂 Windows 11 系统毛玻璃（Acrylic）背景——真实玻璃质感
+pub fn set_acrylic_backdrop(title: &str) {
+    unsafe {
+        use windows::Win32::Graphics::Dwm::{
+            DwmSetWindowAttribute, DWMSBT_TRANSIENTWINDOW, DWMWA_SYSTEMBACKDROP_TYPE,
+            DWMWINDOWATTRIBUTE, DWM_SYSTEMBACKDROP_TYPE,
+        };
+        let Some(hwnd) = find_window_by_title(title) else {
+            return;
+        };
+        let backdrop = DWM_SYSTEMBACKDROP_TYPE(DWMSBT_TRANSIENTWINDOW.0);
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_SYSTEMBACKDROP_TYPE,
+            &backdrop as *const _ as *const core::ffi::c_void,
+            std::mem::size_of::<DWM_SYSTEMBACKDROP_TYPE>() as u32,
+        );
+    }
+}
+
 /// 主显示器尺寸（像素）
 pub fn screen_size() -> (i32, i32) {
     unsafe {
